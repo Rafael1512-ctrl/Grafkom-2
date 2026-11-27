@@ -1,6 +1,8 @@
 import * as THREE from "three"
 import { player } from "./components/ayam.js";
 import { grup_mobil } from "./components/mobil.js";
+import { Pohon } from "./components/pohon.js";
+import { Grass } from "./components/rumput.js";
 
 
 const scene = new THREE.Scene()
@@ -23,9 +25,15 @@ scene.add(light);
 
 scene.add(player);
 scene.add(grup_mobil);
+scene.add(Grass(-1));
+
+const pohon = Pohon(0, 15); // tileIndex, tinggi
+scene.add(pohon);
 
 player.position.x = -15
 grup_mobil.position.x = 15
+pohon.position.y = -10;
+
 
 //USER
 window.addEventListener("resize",function(){
@@ -41,7 +49,7 @@ function animate(){
     requestAnimationFrame(animate)
     player.rotation.y +=0.01
     grup_mobil.rotation.y +=0.01
-
+    pohon.rotation.y +=0.01
     renderer.render(scene,camera)
 }
 
