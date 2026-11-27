@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { player } from "./components/ayam.js";
+import { grup_mobil } from "./components/mobil.js";
 
 
 const scene = new THREE.Scene()
@@ -6,13 +8,24 @@ const camera = new THREE.PerspectiveCamera(
     50,
     window.innerWidth/window.innerHeight,
     0.1,
-    200
+    1000
 )
-camera.position.z = 3
+camera.position.z = 60
 const renderer = new THREE.WebGLRenderer()
 renderer.setSize(window.innerWidth,window.innerHeight)
 document.body.appendChild(renderer.domElement)
 
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+
+const light = new THREE.DirectionalLight(0xffffff, 0.8);
+light.position.set(10, 20, 15);
+scene.add(light);
+
+scene.add(player);
+scene.add(grup_mobil);
+
+player.position.x = -15
+grup_mobil.position.x = 15
 
 //USER
 window.addEventListener("resize",function(){
@@ -26,7 +39,9 @@ window.addEventListener("resize",function(){
 //USER
 function animate(){
     requestAnimationFrame(animate)
-    tetrahedron.rotation.y +=0.01
+    player.rotation.y +=0.01
+    grup_mobil.rotation.y +=0.01
+
     renderer.render(scene,camera)
 }
 
