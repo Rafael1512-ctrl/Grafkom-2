@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { tilesPerRow, tileSize } from "../constants.js";
 
-export function Grass(rowIndex) {
+export function Rumput(rowIndex) {
     const grass = new THREE.Group();
     grass.position.y = rowIndex * tileSize;
 
