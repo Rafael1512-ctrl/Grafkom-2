@@ -1,17 +1,18 @@
 import * as THREE from "three"
 import { player } from "./components/ayam.js";
-import { grup_mobil } from "./components/mobil.js";
+import { buatMobil } from "./components/mobil.js";
 import { Pohon } from "./components/pohon.js";
 import { Rumput } from "./components/rumput.js";
-import { jalan } from "./components/jalan.js";
+import { initializeMap, map, renderMapUntil } from "./components/map.js";
 import { Kamera } from "./components/kamera.js";
-import { tileSize } from "./constants.js";
+import { maxTileIndex, minTileIndex, tileSize } from "./constants.js";
 
 
 const scene = new THREE.Scene()
 
 const camera = Kamera()
 scene.add(camera)
+const cameraFollowOffsetY = camera.position.y
 
 const renderer = new THREE.WebGLRenderer()
 renderer.setSize(window.innerWidth,window.innerHeight)
@@ -24,19 +25,60 @@ light.position.set(10, 20, 15);
 scene.add(light);
 
 scene.add(player);
-scene.add(jalan(1));
-scene.add(grup_mobil);
+const playerStartRow = 0;
+const roadRowIndex = playerStartRow + 1;
+scene.add(Rumput(-2));
 scene.add(Rumput(-1));
+scene.add(Rumput(playerStartRow));
+initializeMap(roadRowIndex);
+scene.add(map);
+const rowsAhead = 10;
+const initialRoadRows = renderMapUntil(playerStartRow + rowsAhead);
 
 const pohon = Pohon(0, 15); // tileIndex, tinggi
 scene.add(pohon);
 
 player.position.x = -15
-grup_mobil.position.set(30, tileSize, 0)
-grup_mobil.scale.set(2.5, 2.5, 2.5)
-grup_mobil.rotation.x = Math.PI / 2
-pohon.position.y = -10;
+player.position.y = playerStartRow * tileSize
+pohon.position.y = -tileSize;
 
+const roadMinX = (minTileIndex - 0.5) * tileSize - 18;
+const roadMaxX = (maxTileIndex + 0.5) * tileSize + 18;
+const carLoopWidth = roadMaxX - roadMinX;
+const carSpeed = 180;
+let previousFrameTime = 0;
+const cars = [];
+
+function spawn_mobil(rowIndices) {
+    for (const rowIndex of rowIndices) {
+        const car = buatMobil();
+        const carX = roadMinX + 36 + Math.random() * (carLoopWidth - 72);
+        car.position.set(carX, rowIndex * tileSize, 0);
+        car.scale.set(3, 3, 3);
+        car.rotation.x = Math.PI / 2;
+        scene.add(car);
+        cars.push(car);
+    }
+}
+
+spawn_mobil(initialRoadRows);
+
+function movePlayerForward() {
+    player.position.y += tileSize;
+    const newRoadRows = renderMapUntil(player.position.y / tileSize + rowsAhead);
+    spawn_mobil(newRoadRows);
+    camera.position.y = player.position.y + cameraFollowOffsetY;
+    camera.lookAt(0, player.position.y, 0);
+}
+
+window.addEventListener("keydown", function(event) {
+    if (event.repeat || (event.key !== "ArrowUp" && event.key.toLowerCase() !== "w")) {
+        return;
+    }
+
+    event.preventDefault();
+    movePlayerForward();
+});
 
 //USER
 window.addEventListener("resize",function(){
@@ -48,12 +90,22 @@ window.addEventListener("resize",function(){
 })
 
 //USER
-function animate(){
+function animate(frameTime){
     requestAnimationFrame(animate)
-    // player.rotation.y +=0.01
-    // grup_mobil.rotation.y +=0.01
+    const delta = previousFrameTime === 0
+        ? 0
+        : Math.min((frameTime - previousFrameTime) / 1000, 0.05)
+    previousFrameTime = frameTime
+
+    for (const car of cars) {
+        car.position.x += carSpeed * delta
+        if (car.position.x > roadMaxX) {
+            car.position.x = roadMinX
+        }
+    }
+
     // pohon.rotation.y +=0.01
     renderer.render(scene,camera)
 }
 
-animate()
+requestAnimationFrame(animate)

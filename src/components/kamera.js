@@ -11,7 +11,7 @@ export function Kamera() {
         width / 2,
         height / 2,
         height / -2,
-        100,
+        50,
         900
     );
 

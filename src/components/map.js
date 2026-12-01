@@ -1,59 +1,57 @@
 import * as THREE from "three";
-import { Grass } from "./Grass";
-import { Rumput } from "./rumput";
-import { Pohon } from "./pohon";
+import { jalan } from "./jalan.js";
+import { Rumput } from "./rumput.js";
 
-// export const metadata = [
-//     {
-//         // type: "hutan",
-//         // pohon2:[
-//         //     {titleIndex:-3, height: 50},
-//         //     {titleIndex:2, height:30},
-//         //     {titleIndex:5, height : 50},
-//         // ],
-//     },
-// ]
 export const metadata = [
-    {
-        type: "car",
-        direction:false,
-        speed:1,
-        vihicles: [{ initialTitleIndex: 2, color:0xff0000}]
-    },
-]
+    { type: "road", minTiles: 2, maxTiles: 4 },
+    { type: "grass", minTiles: 1, maxTiles: 3 },
+];
+
 export const map = new THREE.Group();
 
-export function initializeMap() {
-    const grass = Grass(0);
-    map.add(grass);
+let nextRowIndex = 1;
+let segmentIndex = 0;
+
+function randomInteger(minimum, maximum) {
+    return Math.floor(Math.random() * (maximum - minimum + 1)) + minimum;
 }
 
-export function tambahBaris(){
-    metadata.forEach((rowData,index) =>{
-        const rowIndex = index+1
-        if(rowData.type === "forest"){
-            const row = Rumput(rowIndex)
+export function initializeMap(startRowIndex = 1) {
+    map.clear();
+    nextRowIndex = startRowIndex;
+    segmentIndex = 0;
+}
 
-            rowData.trees.forEach(({titleIndex,height})=>{
-                const tree = Pohon(titleIndex,height);
-                row.add(tree)
-            })
+export function tambahBaris() {
+    const segment = metadata[segmentIndex % metadata.length];
+    const tileCount = randomInteger(segment.minTiles, segment.maxTiles);
 
-            map.add(row)
+    for (let index = 0; index < tileCount; index += 1) {
+        const rowIndex = nextRowIndex;
+        const tile = segment.type === "road"
+            ? jalan(rowIndex)
+            : Rumput(rowIndex);
+        map.add(tile);
+        nextRowIndex += 1;
+    }
+
+    segmentIndex += 1;
+}
+
+export function renderMapUntil(targetRowIndex) {
+    const roadRows = [];
+
+    while (nextRowIndex <= targetRowIndex) {
+        const segmentType = metadata[segmentIndex % metadata.length].type;
+        const firstRowIndex = nextRowIndex;
+        tambahBaris();
+
+        if (segmentType === "road") {
+            for (let rowIndex = firstRowIndex; rowIndex < nextRowIndex; rowIndex += 1) {
+                roadRows.push(rowIndex);
+            }
         }
+    }
 
-        if (rowData.type === "car"){
-            const row = Road(rowIndex)
-
-            rowData.vihicles.forEach((vihicles) =>{
-                const car = Car(
-                    vihicle.initialTitleIndex,
-                    rowData.direction,
-                    vihicle.color
-                )
-                row.add(car)
-            })
-            map.add(row)
-        }
-    })
+    return roadRows;
 }

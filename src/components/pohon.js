@@ -16,7 +16,7 @@ export function Pohon(tileIndex, height) {
         new THREE.BoxGeometry(30, 30, height),
         new THREE.MeshLambertMaterial({ color: 0x2e7d32, flatShading: true,})
     );
-    crown.position.y = 12 + height / 2;
+    crown.position.z = 20 + height / 2;
     tree.add(crown);
 
     return tree;
