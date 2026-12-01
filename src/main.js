@@ -57,17 +57,22 @@ function randomInteger(minimum, maximum) {
     return Math.floor(Math.random() * (maximum - minimum + 1)) + minimum;
 }
 
+const vehiclesPerRow = 2
 function spawn_vehicles(rowIndices) {
     for (const rowIndex of rowIndices) {
-        const isTruck = Math.random() < 0.3;
-        const vehicle = isTruck ? buattruk() : buatMobil();
-        const vehicleScale = isTruck ? 3 : 4.5;
-        const vehicleX = roadMinX + 36 + Math.random() * (carLoopWidth - 72);
-        vehicle.position.set(vehicleX, rowIndex * tileSize, 0);
-        vehicle.scale.set(vehicleScale, vehicleScale, vehicleScale);
-        vehicle.rotation.x = Math.PI / 2;
-        scene.add(vehicle);
-        vehicles.push(vehicle);
+        const spacing = carLoopWidth/vehiclesPerRow
+        for (let index = 0; index < vehiclesPerRow; index +=1){
+            const isTruck = Math.random() < 0.3;
+            const vehicle = isTruck ? buattruk() : buatMobil();
+            const margin = 36
+            const vehicleX = roadMinX + index * spacing + margin + Math.random()*(spacing -2 *margin)
+
+            vehicle.position.set(vehicleX, rowIndex * tileSize, 0);
+            vehicle.rotation.x = Math.PI / 2;
+            scene.add(vehicle);
+            vehicles.push(vehicle);
+        }
+        
     }
 }
 
@@ -78,11 +83,11 @@ function spawn_pohon(grassRows) {
             availableTileIndices.push(tileIndex);
         }
 
-        const treeCount = randomInteger(3, 5);
+        const treeCount = randomInteger(3,5);
         for (let index = 0; index < treeCount; index += 1) {
             const randomIndex = randomInteger(0, availableTileIndices.length - 1);
             const tileIndex = availableTileIndices.splice(randomIndex, 1)[0];
-            const tree = Pohon(tileIndex, randomInteger(25, 45));
+            const tree = Pohon(tileIndex, randomInteger(18, 28));
             tree.position.y = rowIndex * tileSize;
             scene.add(tree);
         }

@@ -1,23 +1,57 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/Addons.js';
 import { tileSize } from "../constants.js";
 
+const loader = new GLTFLoader()
+let oakTreePromise
+
+function loadOakTree() {
+    if (!oakTreePromise) {
+        oakTreePromise = loader.loadAsync("/oak-tree-light.glb")
+            .then((gltf) => gltf.scene)
+            .catch((error) => {
+                oakTreePromise = undefined
+                throw error
+            })
+    }
+
+    return oakTreePromise
+}
+
 export function Pohon(tileIndex, height) {
-    const tree = new THREE.Group();
-    tree.position.x = (tileIndex * tileSize);
+    const tree = new THREE.Group()
+    tree.position.x = tileIndex * tileSize
 
-    const trunk = new THREE.Mesh(
-        new THREE.BoxGeometry(15, 15, 20),
-        new THREE.MeshLambertMaterial({ color: 0x4d2926, flatShading: true,})
-    );
-    trunk.position.z = 10;
-    tree.add(trunk);
+    loadOakTree()
+        .then((template) => {
+            const model = template.clone(true)
 
-    const crown = new THREE.Mesh(
-        new THREE.BoxGeometry(30, 30, height),
-        new THREE.MeshLambertMaterial({ color: 0x2e7d32, flatShading: true,})
-    );
-    crown.position.z = 20 + height / 2;
-    tree.add(crown);
+            model.rotation.x = Math.PI / 2
+            model.updateMatrixWorld(true)
 
-    return tree;
+            const bounds = new THREE.Box3().setFromObject(model)
+            const size = bounds.getSize(new THREE.Vector3())
+
+            if (size.z <= 0) {
+                throw new Error("Model oak tidak memiliki tinggi yang valid.")
+            }
+
+            const targetHeight = 20 + height
+            const scale = targetHeight / size.z
+            const center = bounds.getCenter(new THREE.Vector3())
+
+            model.scale.setScalar(scale)
+            model.position.set(
+                -center.x * scale,
+                -center.y * scale,
+                -bounds.min.z * scale
+            )
+
+            tree.add(model)
+        })
+        .catch((error) => {
+            console.error("Gagal memuat model oak:", error)
+        })
+
+    return tree
 }
