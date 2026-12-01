@@ -9,6 +9,7 @@ import { maxTileIndex, minTileIndex, tileSize } from "./constants.js";
 
 
 const scene = new THREE.Scene()
+scene.background = new THREE.Color(0xf5f5f0)
 
 const camera = Kamera()
 scene.add(camera)
@@ -33,40 +34,60 @@ scene.add(Rumput(playerStartRow));
 initializeMap(roadRowIndex);
 scene.add(map);
 const rowsAhead = 10;
-const initialRoadRows = renderMapUntil(playerStartRow + rowsAhead);
-
-const pohon = Pohon(0, 15); // tileIndex, tinggi
-scene.add(pohon);
+const initialTileRows = renderMapUntil(playerStartRow + rowsAhead);
 
 player.position.x = -15
 player.position.y = playerStartRow * tileSize
-pohon.position.y = -tileSize;
 
 const roadMinX = (minTileIndex - 0.5) * tileSize - 18;
 const roadMaxX = (maxTileIndex + 0.5) * tileSize + 18;
 const carLoopWidth = roadMaxX - roadMinX;
-const carSpeed = 180;
+const carSpeed = 400;
 let previousFrameTime = 0;
 const cars = [];
+
+function randomInteger(minimum, maximum) {
+    return Math.floor(Math.random() * (maximum - minimum + 1)) + minimum;
+}
 
 function spawn_mobil(rowIndices) {
     for (const rowIndex of rowIndices) {
         const car = buatMobil();
         const carX = roadMinX + 36 + Math.random() * (carLoopWidth - 72);
         car.position.set(carX, rowIndex * tileSize, 0);
-        car.scale.set(3, 3, 3);
+        car.scale.set(4.5, 4.5, 4.5);
         car.rotation.x = Math.PI / 2;
         scene.add(car);
         cars.push(car);
     }
 }
 
-spawn_mobil(initialRoadRows);
+function spawn_pohon(grassRows) {
+    for (const rowIndex of grassRows) {
+        const availableTileIndices = [];
+        for (let tileIndex = minTileIndex; tileIndex <= maxTileIndex; tileIndex += 1) {
+            availableTileIndices.push(tileIndex);
+        }
+
+        const treeCount = randomInteger(3, 5);
+        for (let index = 0; index < treeCount; index += 1) {
+            const randomIndex = randomInteger(0, availableTileIndices.length - 1);
+            const tileIndex = availableTileIndices.splice(randomIndex, 1)[0];
+            const tree = Pohon(tileIndex, randomInteger(25, 45));
+            tree.position.y = rowIndex * tileSize;
+            scene.add(tree);
+        }
+    }
+}
+
+spawn_mobil(initialTileRows.roadRows);
+spawn_pohon([-2, -1, ...initialTileRows.grassRows]);
 
 function movePlayerForward() {
     player.position.y += tileSize;
-    const newRoadRows = renderMapUntil(player.position.y / tileSize + rowsAhead);
-    spawn_mobil(newRoadRows);
+    const newTileRows = renderMapUntil(player.position.y / tileSize + rowsAhead);
+    spawn_mobil(newTileRows.roadRows);
+    spawn_pohon(newTileRows.grassRows);
     camera.position.y = player.position.y + cameraFollowOffsetY;
     camera.lookAt(0, player.position.y, 0);
 }

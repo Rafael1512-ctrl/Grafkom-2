@@ -39,19 +39,20 @@ export function tambahBaris() {
 }
 
 export function renderMapUntil(targetRowIndex) {
-    const roadRows = [];
+    const tileRows = { roadRows: [], grassRows: [] };
 
     while (nextRowIndex <= targetRowIndex) {
         const segmentType = metadata[segmentIndex % metadata.length].type;
         const firstRowIndex = nextRowIndex;
         tambahBaris();
 
-        if (segmentType === "road") {
-            for (let rowIndex = firstRowIndex; rowIndex < nextRowIndex; rowIndex += 1) {
-                roadRows.push(rowIndex);
-            }
+        const rowIndices = segmentType === "road"
+            ? tileRows.roadRows
+            : tileRows.grassRows;
+        for (let rowIndex = firstRowIndex; rowIndex < nextRowIndex; rowIndex += 1) {
+            rowIndices.push(rowIndex);
         }
     }
 
-    return roadRows;
+    return tileRows;
 }
