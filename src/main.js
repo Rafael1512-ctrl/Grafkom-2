@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import { player } from "./components/ayam.js";
 import { buatMobil } from "./components/mobil.js";
+import { buattruk } from "./components/truk.js";
 import { Pohon } from "./components/pohon.js";
 import { Rumput } from "./components/rumput.js";
 import { initializeMap, map, renderMapUntil } from "./components/map.js";
@@ -14,6 +15,7 @@ scene.background = new THREE.Color(0xf5f5f0)
 const camera = Kamera()
 scene.add(camera)
 const cameraFollowOffsetY = camera.position.y
+const cameraFollowOffsetX = camera.position.x
 
 const renderer = new THREE.WebGLRenderer()
 renderer.setSize(window.innerWidth,window.innerHeight)
@@ -41,24 +43,31 @@ player.position.y = playerStartRow * tileSize
 
 const roadMinX = (minTileIndex - 0.5) * tileSize - 18;
 const roadMaxX = (maxTileIndex + 0.5) * tileSize + 18;
+const playerMinX = minTileIndex * tileSize;
+const playerMaxX = maxTileIndex * tileSize;
 const carLoopWidth = roadMaxX - roadMinX;
 const carSpeed = 400;
+const jumpDuration = 0.24;
+const jumpHeight = 24;
 let previousFrameTime = 0;
-const cars = [];
+let playerJump = null;
+const vehicles = [];
 
 function randomInteger(minimum, maximum) {
     return Math.floor(Math.random() * (maximum - minimum + 1)) + minimum;
 }
 
-function spawn_mobil(rowIndices) {
+function spawn_vehicles(rowIndices) {
     for (const rowIndex of rowIndices) {
-        const car = buatMobil();
-        const carX = roadMinX + 36 + Math.random() * (carLoopWidth - 72);
-        car.position.set(carX, rowIndex * tileSize, 0);
-        car.scale.set(4.5, 4.5, 4.5);
-        car.rotation.x = Math.PI / 2;
-        scene.add(car);
-        cars.push(car);
+        const isTruck = Math.random() < 0.3;
+        const vehicle = isTruck ? buattruk() : buatMobil();
+        const vehicleScale = isTruck ? 3 : 4.5;
+        const vehicleX = roadMinX + 36 + Math.random() * (carLoopWidth - 72);
+        vehicle.position.set(vehicleX, rowIndex * tileSize, 0);
+        vehicle.scale.set(vehicleScale, vehicleScale, vehicleScale);
+        vehicle.rotation.x = Math.PI / 2;
+        scene.add(vehicle);
+        vehicles.push(vehicle);
     }
 }
 
@@ -80,26 +89,65 @@ function spawn_pohon(grassRows) {
     }
 }
 
-spawn_mobil(initialTileRows.roadRows);
+spawn_vehicles(initialTileRows.roadRows);
 spawn_pohon([-2, -1, ...initialTileRows.grassRows]);
 
-function movePlayerForward() {
-    player.position.y += tileSize;
-    const newTileRows = renderMapUntil(player.position.y / tileSize + rowsAhead);
-    spawn_mobil(newTileRows.roadRows);
-    spawn_pohon(newTileRows.grassRows);
+function updateCameraPosition() {
+    camera.position.x = player.position.x + cameraFollowOffsetX;
     camera.position.y = player.position.y + cameraFollowOffsetY;
-    camera.lookAt(0, player.position.y, 0);
+    camera.lookAt(player.position.x, player.position.y, 0);
 }
 
-window.addEventListener("keydown", function(event) {
-    if (event.repeat || (event.key !== "ArrowUp" && event.key.toLowerCase() !== "w")) {
+function startPlayerJump(targetX, targetY) {
+    if (playerJump || (targetX === player.position.x && targetY === player.position.y)) {
+        return false;
+    }
+
+    if (targetY > player.position.y) {
+        const newTileRows = renderMapUntil(targetY / tileSize + rowsAhead);
+        spawn_vehicles(newTileRows.roadRows);
+        spawn_pohon(newTileRows.grassRows);
+    }
+
+    playerJump = {
+        startX: player.position.x,
+        startY: player.position.y,
+        startZ: player.position.z,
+        targetX,
+        targetY,
+        elapsed: 0,
+    };
+    return true;
+}
+
+function process_keyboard(event) {
+    if (event.repeat || playerJump) {
+        return;
+    }
+
+    let targetX = player.position.x;
+    let targetY = player.position.y;
+    const key = event.key.toLowerCase();
+    if (key === "a" || key === "arrowleft") {
+        targetX = Math.max(playerMinX, targetX - tileSize);
+    } else if (key === "d" || key === "arrowright") {
+        targetX = Math.min(playerMaxX, targetX + tileSize);
+    } else if (key === "w" || key === "arrowup") {
+        targetY += tileSize;
+    } else if (key === "s" || key === "arrowdown") {
+        targetY = Math.max(-2 * tileSize, targetY - tileSize);
+    } else {
+        return;
+    }
+
+    if (!startPlayerJump(targetX, targetY)) {
         return;
     }
 
     event.preventDefault();
-    movePlayerForward();
-});
+}
+
+window.addEventListener("keydown", process_keyboard);
 
 //USER
 window.addEventListener("resize",function(){
@@ -118,10 +166,27 @@ function animate(frameTime){
         : Math.min((frameTime - previousFrameTime) / 1000, 0.05)
     previousFrameTime = frameTime
 
-    for (const car of cars) {
-        car.position.x += carSpeed * delta
-        if (car.position.x > roadMaxX) {
-            car.position.x = roadMinX
+    if (playerJump) {
+        playerJump.elapsed = Math.min(playerJump.elapsed + delta, jumpDuration);
+        const progress = playerJump.elapsed / jumpDuration;
+        const easedProgress = progress * progress * (3 - 2 * progress);
+        player.position.x = playerJump.startX
+            + (playerJump.targetX - playerJump.startX) * easedProgress;
+        player.position.y = playerJump.startY
+            + (playerJump.targetY - playerJump.startY) * easedProgress;
+        player.position.z = playerJump.startZ + Math.sin(Math.PI * progress) * jumpHeight;
+        updateCameraPosition();
+
+        if (progress === 1) {
+            player.position.set(playerJump.targetX, playerJump.targetY, playerJump.startZ);
+            playerJump = null;
+        }
+    }
+
+    for (const vehicle of vehicles) {
+        vehicle.position.x += carSpeed * delta
+        if (vehicle.position.x > roadMaxX) {
+            vehicle.position.x = roadMinX
         }
     }
 
