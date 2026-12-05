@@ -3,10 +3,41 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Document</title>
+    <title>Penyeberangan Ayam</title>
     <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
+    <main class="game-menu" id="game-menu" aria-labelledby="menu-title">
+        <section class="menu-panel">
+            <p class="menu-eyebrow">PETUALANGAN DIMULAI</p>
+            <h1 id="menu-title">Penyeberangan Ayam</h1>
+            <p class="menu-description">Pilih karakter untuk memulai permainan.</p>
+
+            <fieldset class="character-picker">
+                <legend>Pilih Karakter</legend>
+                <label class="character-card">
+                    <input type="radio" name="character" value="ayam" checked>
+                    <span class="character-icon" aria-hidden="true">🐔</span>
+                    <span class="character-info">
+                        <strong>Ayam</strong>
+                        <span>Karakter tersedia</span>
+                    </span>
+                    <span class="character-check" aria-hidden="true">✓</span>
+                </label>
+            </fieldset>
+
+            <button class="play-button" id="play-button" type="button">Play</button>
+            <p class="menu-hint">Karakter lain akan tersedia nanti.</p>
+        </section>
+    </main>
+    <div class="game-menu" id="game-over-menu" aria-labelledby="game-over-title" hidden>
+        <section class="menu-panel">
+            <p class="menu-eyebrow">PERMAINAN SELESAI</p>
+            <h1 id="game-over-title">Game Over</h1>
+            <p class="menu-description">Ayam tertabrak mobil.</p>
+            <button class="play-button" id="restart-button" type="button">Coba Lagi</button>
+        </section>
+    </div>
     <script type="module" src="/src/main.js"></script>
 </body>
 </html>

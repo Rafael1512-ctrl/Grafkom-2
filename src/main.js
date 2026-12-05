@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import { player } from "./components/ayam.js";
+import { player, updateWalkAnimation } from "./components/ayam.js";
 import { buatMobil } from "./components/mobil.js";
 import { buattruk } from "./components/truk.js";
 import { Pohon } from "./components/pohon.js";
@@ -46,12 +46,19 @@ const roadMaxX = (maxTileIndex + 0.5) * tileSize + 18;
 const playerMinX = minTileIndex * tileSize;
 const playerMaxX = maxTileIndex * tileSize;
 const carLoopWidth = roadMaxX - roadMinX;
-const carSpeed = 400;
-const jumpDuration = 0.24;
-const jumpHeight = 24;
+const carSpeed = 200;
+const moveDuration = 0.24;
 let previousFrameTime = 0;
-let playerJump = null;
+let playerMove = null;
 const vehicles = [];
+const playerBounds = new THREE.Box3();
+const vehicleBounds = new THREE.Box3();
+const treeTiles = new Set();
+let gameStarted = false;
+
+function getTileKey(tileIndex, rowIndex) {
+    return `${tileIndex}:${rowIndex}`;
+}
 
 function randomInteger(minimum, maximum) {
     return Math.floor(Math.random() * (maximum - minimum + 1)) + minimum;
@@ -87,6 +94,7 @@ function spawn_pohon(grassRows) {
         for (let index = 0; index < treeCount; index += 1) {
             const randomIndex = randomInteger(0, availableTileIndices.length - 1);
             const tileIndex = availableTileIndices.splice(randomIndex, 1)[0];
+            treeTiles.add(getTileKey(tileIndex, rowIndex));
             const tree = Pohon(tileIndex, randomInteger(18, 28));
             tree.position.y = rowIndex * tileSize;
             scene.add(tree);
@@ -103,8 +111,22 @@ function updateCameraPosition() {
     camera.lookAt(player.position.x, player.position.y, 0);
 }
 
-function startPlayerJump(targetX, targetY) {
-    if (playerJump || (targetX === player.position.x && targetY === player.position.y)) {
+function checkVehicleCollision() {
+    playerBounds.setFromObject(player);
+
+    for (const vehicle of vehicles) {
+        vehicleBounds.setFromObject(vehicle);
+        if (!vehicleBounds.isEmpty() && playerBounds.intersectsBox(vehicleBounds)) {
+            gameStarted = false;
+            playerMove = null;
+            gameOverMenu.hidden = false;
+            return;
+        }
+    }
+}
+
+function startPlayerMove(targetX, targetY) {
+    if (playerMove || (targetX === player.position.x && targetY === player.position.y)) {
         return false;
     }
 
@@ -114,10 +136,19 @@ function startPlayerJump(targetX, targetY) {
         spawn_pohon(newTileRows.grassRows);
     }
 
-    playerJump = {
+    if (targetX > player.position.x) {
+        player.rotation.z = -Math.PI / 2;
+    } else if (targetX < player.position.x) {
+        player.rotation.z = Math.PI / 2;
+    } else if (targetY < player.position.y) {
+        player.rotation.z = Math.PI;
+    } else {
+        player.rotation.z = 0;
+    }
+
+    playerMove = {
         startX: player.position.x,
         startY: player.position.y,
-        startZ: player.position.z,
         targetX,
         targetY,
         elapsed: 0,
@@ -126,7 +157,7 @@ function startPlayerJump(targetX, targetY) {
 }
 
 function process_keyboard(event) {
-    if (event.repeat || playerJump) {
+    if (!gameStarted || event.repeat || playerMove) {
         return;
     }
 
@@ -144,8 +175,15 @@ function process_keyboard(event) {
     } else {
         return;
     }
+    // collision ayam dan pohon
+    const targetTileIndex = Math.round(targetX / tileSize);
+    const targetRowIndex = Math.round(targetY / tileSize);
+    if (treeTiles.has(getTileKey(targetTileIndex, targetRowIndex))) {
+        event.preventDefault();
+        return;
+    }
 
-    if (!startPlayerJump(targetX, targetY)) {
+    if (!startPlayerMove(targetX, targetY)) {
         return;
     }
 
@@ -153,6 +191,20 @@ function process_keyboard(event) {
 }
 
 window.addEventListener("keydown", process_keyboard);
+
+const gameMenu = document.querySelector("#game-menu");
+const gameOverMenu = document.querySelector("#game-over-menu");
+const playButton = document.querySelector("#play-button");
+const restartButton = document.querySelector("#restart-button");
+
+playButton.addEventListener("click", () => {
+    gameStarted = true;
+    gameMenu.hidden = true;
+});
+
+restartButton.addEventListener("click", () => {
+    window.location.reload();
+});
 
 //USER
 window.addEventListener("resize",function(){
@@ -171,28 +223,33 @@ function animate(frameTime){
         : Math.min((frameTime - previousFrameTime) / 1000, 0.05)
     previousFrameTime = frameTime
 
-    if (playerJump) {
-        playerJump.elapsed = Math.min(playerJump.elapsed + delta, jumpDuration);
-        const progress = playerJump.elapsed / jumpDuration;
+    if (gameStarted && playerMove) {
+        playerMove.elapsed = Math.min(playerMove.elapsed + delta, moveDuration);
+        const progress = playerMove.elapsed / moveDuration;
         const easedProgress = progress * progress * (3 - 2 * progress);
-        player.position.x = playerJump.startX
-            + (playerJump.targetX - playerJump.startX) * easedProgress;
-        player.position.y = playerJump.startY
-            + (playerJump.targetY - playerJump.startY) * easedProgress;
-        player.position.z = playerJump.startZ + Math.sin(Math.PI * progress) * jumpHeight;
+        player.position.x = playerMove.startX
+            + (playerMove.targetX - playerMove.startX) * easedProgress;
+        player.position.y = playerMove.startY
+            + (playerMove.targetY - playerMove.startY) * easedProgress;
+        player.position.z = Math.sin(Math.PI * progress) * 0.65;
+        updateWalkAnimation(progress);
         updateCameraPosition();
 
         if (progress === 1) {
-            player.position.set(playerJump.targetX, playerJump.targetY, playerJump.startZ);
-            playerJump = null;
+            player.position.set(playerMove.targetX, playerMove.targetY, 0);
+            playerMove = null;
         }
     }
 
-    for (const vehicle of vehicles) {
-        vehicle.position.x += carSpeed * delta
-        if (vehicle.position.x > roadMaxX) {
-            vehicle.position.x = roadMinX
+    if (gameStarted) {
+        for (const vehicle of vehicles) {
+            vehicle.position.x += carSpeed * delta
+            if (vehicle.position.x > roadMaxX) {
+                vehicle.position.x = roadMinX
+            }
         }
+
+        checkVehicleCollision();
     }
 
     // pohon.rotation.y +=0.01
