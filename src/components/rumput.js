@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { tilesPerRow, tileSize } from "../constants.js";
+import { buatGridBaris } from "./grid.js";
 
 export function Rumput(rowIndex) {
     const grass = new THREE.Group();
@@ -10,7 +11,9 @@ export function Rumput(rowIndex) {
         new THREE.MeshLambertMaterial({ color : 0xbaf455})
     )
     foundation.position.z = -1.5;
+    foundation.receiveShadow = true;
     grass.add(foundation);
+    grass.add(buatGridBaris(0x315529));
 
     return grass;
 }

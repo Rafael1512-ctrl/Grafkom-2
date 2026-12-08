@@ -40,6 +40,12 @@ export function pasangModelKendaraan(group, url, targetLength){
                 -bounds.min.y * scale,
                 -center.z * scale
             )
+            model.traverse((object) => {
+                if (object.isMesh) {
+                    object.castShadow = true;
+                    object.receiveShadow = true;
+                }
+            });
             group.add(model)
         })
         .catch((error) =>{

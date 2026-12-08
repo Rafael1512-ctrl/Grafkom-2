@@ -13,7 +13,7 @@ const modelMobil = [
 export function buatMobil() {
     const car = new THREE.Group();
     const file = modelMobil[Math.floor(Math.random()*modelMobil.length)]
-    pasangModelKendaraan(car,`/vehicles/${file}`,56)
+    pasangModelKendaraan(car,`/vehicles/${file}`,58)
 
     return car;
 }

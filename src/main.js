@@ -2,6 +2,7 @@ import * as THREE from "three"
 import { player, updateWalkAnimation } from "./components/ayam.js";
 import { buatMobil } from "./components/mobil.js";
 import { buattruk } from "./components/truk.js";
+import { buatBangunan } from "./components/bangunan.js";
 import { Pohon } from "./components/pohon.js";
 import { Rumput } from "./components/rumput.js";
 import { initializeMap, map, renderMapUntil } from "./components/map.js";
@@ -10,21 +11,26 @@ import { maxTileIndex, minTileIndex, tileSize } from "./constants.js";
 
 
 const scene = new THREE.Scene()
-scene.background = new THREE.Color(0xf5f5f0)
+scene.background = new THREE.Color(0xbaf455);
 
 const camera = Kamera()
 scene.add(camera)
 const cameraFollowOffsetY = camera.position.y
 const cameraFollowOffsetX = camera.position.x
 
-const renderer = new THREE.WebGLRenderer()
-renderer.setSize(window.innerWidth,window.innerHeight)
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.appendChild(renderer.domElement)
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 scene.add(new THREE.AmbientLight(0xffffff, 0.6));
 
-const light = new THREE.DirectionalLight(0xffffff, 0.8);
-light.position.set(10, 20, 15);
+const light = new THREE.DirectionalLight(0xffffff, 1.5);
+light.position.set(100, -100, 200);
+light.castShadow = true;
+light.shadow.mapSize.set(2048, 2048);
 scene.add(light);
 
 scene.add(player);
@@ -35,16 +41,21 @@ scene.add(Rumput(-1));
 scene.add(Rumput(playerStartRow));
 initializeMap(roadRowIndex);
 scene.add(map);
-const rowsAhead = 10;
+const rowsAhead = 20;
 const initialTileRows = renderMapUntil(playerStartRow + rowsAhead);
 
-player.position.x = -15
-player.position.y = playerStartRow * tileSize
+
+const playerStartTileIndex = 0;
+player.position.set(
+    playerStartTileIndex * tileSize ,
+    playerStartRow * tileSize ,
+    0
+);
 
 const roadMinX = (minTileIndex - 0.5) * tileSize - 18;
 const roadMaxX = (maxTileIndex + 0.5) * tileSize + 18;
-const playerMinX = minTileIndex * tileSize;
-const playerMaxX = maxTileIndex * tileSize;
+const playerMinX = -22 * tileSize;
+const playerMaxX = 30 * tileSize;
 const carLoopWidth = roadMaxX - roadMinX;
 const carSpeed = 200;
 const moveDuration = 0.24;
@@ -90,12 +101,12 @@ function spawn_pohon(grassRows) {
             availableTileIndices.push(tileIndex);
         }
 
-        const treeCount = randomInteger(3,5);
+        const treeCount = randomInteger(10, 15);
         for (let index = 0; index < treeCount; index += 1) {
             const randomIndex = randomInteger(0, availableTileIndices.length - 1);
             const tileIndex = availableTileIndices.splice(randomIndex, 1)[0];
             treeTiles.add(getTileKey(tileIndex, rowIndex));
-            const tree = Pohon(tileIndex, randomInteger(18, 28));
+            const tree = Pohon(tileIndex, randomInteger(20, 30));
             tree.position.y = rowIndex * tileSize;
             scene.add(tree);
         }
@@ -105,10 +116,23 @@ function spawn_pohon(grassRows) {
 spawn_vehicles(initialTileRows.roadRows);
 spawn_pohon([-2, -1, ...initialTileRows.grassRows]);
 
+for (let rowIndex = -12; rowIndex <= playerStartRow; rowIndex += 1) {
+    scene.add(Rumput(rowIndex));
+}
+
+const cameraMinTargetX = -15 * tileSize;
+const cameraMaxTargetX = 22 * tileSize;
+
 function updateCameraPosition() {
-    camera.position.x = player.position.x + cameraFollowOffsetX;
+    const targetX = THREE.MathUtils.clamp(
+        player.position.x,
+        cameraMinTargetX,
+        cameraMaxTargetX
+    );
+
+    camera.position.x = targetX + cameraFollowOffsetX;
     camera.position.y = player.position.y + cameraFollowOffsetY;
-    camera.lookAt(player.position.x, player.position.y, 0);
+    camera.lookAt(targetX, player.position.y, 0);
 }
 
 function checkVehicleCollision() {
@@ -257,3 +281,51 @@ function animate(frameTime){
 }
 
 requestAnimationFrame(animate)
+
+// model.traverse((object) => {
+//     if (object.isMesh) {
+//         object.castShadow = true;
+//         object.receiveShadow = true;
+//     }
+// });
+
+const backgroundGround = new THREE.Mesh(
+    new THREE.PlaneGeometry(4000, 4000),
+    new THREE.MeshLambertMaterial({ color: 0xbaf455 })
+);
+
+backgroundGround.position.z = -3.1;
+backgroundGround.receiveShadow = true;
+scene.add(backgroundGround);
+
+const buildingRow = playerStartRow - 5;
+
+const backgroundGrassRows = Array.from(
+    { length: 10 },
+    (_, index) => index - 12
+).filter((rowIndex) => rowIndex !== buildingRow);
+
+
+const buildingFiles = [
+    "/building/duplex-house-light.glb",
+    "/building/general-store.glb",
+    "/building/city-block-filler-light.glb",
+    "/building/duplex-house-light.glb",
+    "/building/general-store.glb",
+    "/building/city-block-filler-light.glb",
+    "/building/duplex-house-light.glb",
+    "/building/general-store.glb",
+    "/building/city-block-filler-light.glb",
+];
+
+const buildingTiles = [-32, -24, -16, -8, 0, 8, 16, 24, 32];
+
+buildingFiles.forEach((url, index) => {
+    const building = buatBangunan(url, 80);
+    building.position.set(
+        buildingTiles[index] * tileSize,
+        buildingRow * tileSize,
+        0
+    );
+    scene.add(building);
+});

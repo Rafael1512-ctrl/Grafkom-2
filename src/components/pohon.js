@@ -47,6 +47,13 @@ export function Pohon(tileIndex, height) {
                 -bounds.min.z * scale
             )
 
+            model.traverse((object) => {
+                if (object.isMesh) {
+                    object.castShadow = true;
+                    object.receiveShadow = true;
+                }
+            });
+
             tree.add(model)
         })
         .catch((error) => {
