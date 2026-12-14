@@ -12,6 +12,29 @@ body {
 
 body > canvas {
     display: block;
+    touch-action: none;
+}
+
+.camera-hint {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 2;
+    max-width: calc(100vw - 40px);
+    margin: 0;
+    padding: 9px 13px;
+    border: 1px solid rgba(255, 255, 255, 0.75);
+    border-radius: 999px;
+    background: rgba(255, 254, 249, 0.88);
+    box-shadow: 0 4px 14px rgba(13, 24, 16, 0.14);
+    color: #536d39;
+    font-size: 0.8rem;
+    text-align: center;
+    pointer-events: none;
+}
+
+.camera-hint[hidden] {
+    display: none;
 }
 
 .camera-toggle {

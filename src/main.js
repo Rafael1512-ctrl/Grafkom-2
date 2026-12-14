@@ -15,8 +15,8 @@ scene.background = new THREE.Color(0xbaf455);
 
 const camera = Kamera()
 scene.add(camera)
-const cameraFollowOffsetY = camera.position.y
-const cameraFollowOffsetX = camera.position.x
+const cameraFollowOffset = new THREE.Vector2(camera.position.x, camera.position.y)
+const cameraFollowOffsetZ = camera.position.z
 const povCamera = new THREE.PerspectiveCamera(
     70,
     window.innerWidth / window.innerHeight,
@@ -24,6 +24,10 @@ const povCamera = new THREE.PerspectiveCamera(
     1500
 );
 let isPovCamera = false;
+let cameraYaw = 0;
+let targetCameraYaw = 0;
+let cameraDragPointerId = null;
+let previousCameraPointerX = 0;
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -99,7 +103,6 @@ function spawn_vehicles(rowIndices) {
             scene.add(vehicle);
             vehicles.push(vehicle);
         }
-        
     }
 }
 
@@ -132,19 +135,31 @@ for (let rowIndex = -12; rowIndex <= playerStartRow; rowIndex += 1) {
 const cameraMinTargetX = -15 * tileSize;
 const cameraMaxTargetX = 22 * tileSize;
 
+function orbitCameraOffset(x, y, z, yaw) {
+    const horizontalDistance = Math.hypot(x, y);
+    const azimuth = Math.atan2(y, x) + yaw;
+    return new THREE.Vector3(
+        horizontalDistance * Math.cos(azimuth),
+        horizontalDistance * Math.sin(azimuth),
+        z
+    );
+}
+
 function updateCameraPosition() {
     if (isPovCamera) {
-        povCamera.position.set(
-            player.position.x + 36,
-            player.position.y - 20,
-            player.position.z + 24
-        );
-        povCamera.up.set(0, 0, 1);
-        povCamera.lookAt(
+        const target = new THREE.Vector3(
             player.position.x,
             player.position.y + 8,
             player.position.z + 4
         );
+        const povOffset = orbitCameraOffset(36, -28, 20, cameraYaw);
+        povCamera.position.set(
+            target.x + povOffset.x,
+            target.y + povOffset.y,
+            target.z + povOffset.z
+        );
+        povCamera.up.set(0, 0, 1);
+        povCamera.lookAt(target);
         return;
     }
 
@@ -154,8 +169,15 @@ function updateCameraPosition() {
         cameraMaxTargetX
     );
 
-    camera.position.x = targetX + cameraFollowOffsetX;
-    camera.position.y = player.position.y + cameraFollowOffsetY;
+    const followOffset = orbitCameraOffset(
+        cameraFollowOffset.x,
+        cameraFollowOffset.y,
+        cameraFollowOffsetZ,
+        cameraYaw
+    );
+    camera.position.x = targetX + followOffset.x;
+    camera.position.y = player.position.y + followOffset.y;
+    camera.position.z = followOffset.z;
     camera.lookAt(targetX, player.position.y, 0);
 }
 
@@ -385,13 +407,23 @@ function startPlayerMove(targetX, targetY) {
 }
 
 function process_keyboard(event) {
-    if (!gameStarted || event.repeat || playerMove) {
+    if (!gameStarted || event.repeat) {
+        return;
+    }
+
+    const key = event.key.toLowerCase();
+    if (event.shiftKey && (key === "arrowleft" || key === "arrowright")) {
+        targetCameraYaw += key === "arrowleft" ? 0.08 : -0.08;
+        event.preventDefault();
+        return;
+    }
+
+    if (playerMove) {
         return;
     }
 
     let targetX = player.position.x;
     let targetY = player.position.y;
-    const key = event.key.toLowerCase();
     if (key === "a" || key === "arrowleft") {
         targetX = Math.max(playerMinX, targetX - tileSize);
     } else if (key === "d" || key === "arrowright") {
@@ -420,15 +452,51 @@ function process_keyboard(event) {
 
 window.addEventListener("keydown", process_keyboard);
 
+renderer.domElement.addEventListener("pointerdown", (event) => {
+    if (!gameStarted || event.button !== 0) {
+        return;
+    }
+
+    cameraDragPointerId = event.pointerId;
+    previousCameraPointerX = event.clientX;
+    renderer.domElement.setPointerCapture(event.pointerId);
+    renderer.domElement.style.cursor = "grabbing";
+});
+
+renderer.domElement.addEventListener("pointermove", (event) => {
+    if (event.pointerId !== cameraDragPointerId) {
+        return;
+    }
+
+    const deltaX = event.clientX - previousCameraPointerX;
+    previousCameraPointerX = event.clientX;
+    targetCameraYaw -= deltaX * 0.006;
+});
+
+function stopCameraDrag(event) {
+    if (event.pointerId !== cameraDragPointerId) {
+        return;
+    }
+
+    cameraDragPointerId = null;
+    renderer.domElement.style.cursor = "";
+}
+
+renderer.domElement.addEventListener("pointerup", stopCameraDrag);
+renderer.domElement.addEventListener("pointercancel", stopCameraDrag);
+
 const gameMenu = document.querySelector("#game-menu");
 const gameOverMenu = document.querySelector("#game-over-menu");
 const playButton = document.querySelector("#play-button");
 const restartButton = document.querySelector("#restart-button");
 const cameraToggleButton = document.querySelector("#camera-toggle");
+const cameraHint = document.querySelector("#camera-hint");
 
 playButton.addEventListener("click", () => {
     gameStarted = true;
     gameMenu.hidden = true;
+    cameraHint.hidden = false;
+    renderer.domElement.style.cursor = "grab";
     isPovCamera = true;
     cameraToggleButton.hidden = false;
     cameraToggleButton.setAttribute("aria-pressed", "true");
@@ -506,6 +574,7 @@ function animate(frameTime){
             }
             collisionAnimation = null;
             cameraToggleButton.hidden = true;
+            cameraHint.hidden = true;
             gameOverMenu.hidden = false;
         }
     }
@@ -540,6 +609,9 @@ function animate(frameTime){
     if (gameStarted) {
         checkVehicleCollision();
     }
+
+    cameraYaw = THREE.MathUtils.damp(cameraYaw, targetCameraYaw, 16, delta);
+    updateCameraPosition();
 
     // pohon.rotation.y +=0.01
     renderer.render(scene, isPovCamera ? povCamera : camera)
