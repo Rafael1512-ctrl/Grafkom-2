@@ -17,6 +17,13 @@ const camera = Kamera()
 scene.add(camera)
 const cameraFollowOffsetY = camera.position.y
 const cameraFollowOffsetX = camera.position.x
+const povCamera = new THREE.PerspectiveCamera(
+    70,
+    window.innerWidth / window.innerHeight,
+    0.1,
+    1500
+);
+let isPovCamera = false;
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -61,11 +68,13 @@ const carSpeed = 200;
 const moveDuration = 0.24;
 let previousFrameTime = 0;
 let playerMove = null;
+let collisionAnimation = null;
 const vehicles = [];
 const playerBounds = new THREE.Box3();
 const vehicleBounds = new THREE.Box3();
 const treeTiles = new Set();
 let gameStarted = false;
+const collisionAnimationDuration = 1.1;
 
 function getTileKey(tileIndex, rowIndex) {
     return `${tileIndex}:${rowIndex}`;
@@ -124,6 +133,21 @@ const cameraMinTargetX = -15 * tileSize;
 const cameraMaxTargetX = 22 * tileSize;
 
 function updateCameraPosition() {
+    if (isPovCamera) {
+        povCamera.position.set(
+            player.position.x + 36,
+            player.position.y - 20,
+            player.position.z + 24
+        );
+        povCamera.up.set(0, 0, 1);
+        povCamera.lookAt(
+            player.position.x,
+            player.position.y + 8,
+            player.position.z + 4
+        );
+        return;
+    }
+
     const targetX = THREE.MathUtils.clamp(
         player.position.x,
         cameraMinTargetX,
@@ -135,15 +159,195 @@ function updateCameraPosition() {
     camera.lookAt(targetX, player.position.y, 0);
 }
 
+function createVehicleExplosion(position) {
+    const group = new THREE.Group();
+    group.position.copy(position);
+
+    const flash = new THREE.Mesh(
+        new THREE.SphereGeometry(1, 12, 8),
+        new THREE.MeshBasicMaterial({
+            color: 0xff4a12,
+            transparent: true,
+            opacity: 0.9,
+            depthWrite: false,
+        })
+    );
+    group.add(flash);
+
+    const core = new THREE.Mesh(
+        new THREE.SphereGeometry(1, 10, 8),
+        new THREE.MeshBasicMaterial({
+            color: 0xfff29a,
+            transparent: true,
+            opacity: 1,
+            depthWrite: false,
+        })
+    );
+    group.add(core);
+
+    const flameColors = [0xff3415, 0xff6818, 0xffa51f, 0xffe14a];
+    const flames = [];
+    for (let index = 0; index < 24; index += 1) {
+        const angle = (index / 24) * Math.PI * 2;
+        const velocity = new THREE.Vector3(
+            Math.cos(angle) * (10 + (index % 4) * 2),
+            Math.sin(angle) * (10 + (index % 4) * 2),
+            7 + (index % 5) * 2
+        );
+        const mesh = new THREE.Mesh(
+            new THREE.ConeGeometry(1.3 + (index % 3) * 0.35, 6 + (index % 4) * 2, 6),
+            new THREE.MeshBasicMaterial({
+                color: flameColors[index % flameColors.length],
+                transparent: true,
+                opacity: 1,
+                depthWrite: false,
+            })
+        );
+        mesh.quaternion.setFromUnitVectors(
+            new THREE.Vector3(0, 1, 0),
+            velocity.clone().normalize()
+        );
+        group.add(mesh);
+        flames.push({
+            mesh,
+            velocity,
+        });
+    }
+
+    const smoke = [];
+    const smokeColors = [0x51483e, 0x716050];
+    for (let index = 0; index < 10; index += 1) {
+        const angle = (index / 10) * Math.PI * 2;
+        const mesh = new THREE.Mesh(
+            new THREE.SphereGeometry(1, 8, 6),
+            new THREE.MeshBasicMaterial({
+                color: smokeColors[index % smokeColors.length],
+                transparent: true,
+                opacity: 0,
+                depthWrite: false,
+            })
+        );
+        group.add(mesh);
+        smoke.push({
+            mesh,
+            velocity: new THREE.Vector3(
+                Math.cos(angle) * (4 + (index % 3) * 2),
+                Math.sin(angle) * (4 + (index % 3) * 2),
+                8 + (index % 4) * 2
+            ),
+        });
+    }
+
+    scene.add(group);
+    return { group, flash, core, flames, smoke };
+}
+
+function updateVehicleExplosion(explosion, progress) {
+    explosion.flash.scale.setScalar(2 + progress * 15);
+    explosion.flash.material.opacity = 1 - progress;
+    explosion.core.scale.setScalar(1 + progress * 8);
+    explosion.core.material.opacity = Math.max(0, 1 - progress * 2);
+
+    for (const { mesh, velocity } of explosion.flames) {
+        mesh.position.copy(velocity).multiplyScalar(progress);
+        mesh.position.z -= 12 * progress * progress;
+        mesh.scale.setScalar((1 - progress * 0.4) * (1 + Math.sin(progress * Math.PI * 4) * 0.2));
+        mesh.material.opacity = 1 - progress;
+    }
+
+    const smokeProgress = Math.max(0, Math.min(1, (progress - 0.12) / 0.88));
+    for (const { mesh, velocity } of explosion.smoke) {
+        mesh.position.copy(velocity).multiplyScalar(smokeProgress);
+        mesh.position.z += smokeProgress * 3;
+        mesh.scale.setScalar(0.7 + smokeProgress * 2);
+        mesh.material.opacity = Math.sin(smokeProgress * Math.PI) * 0.65;
+    }
+}
+
+function createChickenHitEffect(position) {
+    const group = new THREE.Group();
+    group.position.copy(position);
+    group.position.z = 0.2;
+
+    const splat = new THREE.Mesh(
+        new THREE.CircleGeometry(1, 12),
+        new THREE.MeshBasicMaterial({
+            color: 0xb51d2a,
+            transparent: true,
+            opacity: 0.8,
+            depthWrite: false,
+        })
+    );
+    splat.scale.setScalar(0.15);
+    group.add(splat);
+
+    const droplets = [];
+    for (let index = 0; index < 9; index += 1) {
+        const angle = (index / 9) * Math.PI * 2;
+        const mesh = new THREE.Mesh(
+            new THREE.SphereGeometry(0.7, 7, 5),
+            new THREE.MeshBasicMaterial({
+                color: index % 2 === 0 ? 0xc92230 : 0x8f1422,
+                transparent: true,
+                opacity: 0.95,
+                depthWrite: false,
+            })
+        );
+        mesh.scale.set(0.65, 0.85, 1.2);
+        group.add(mesh);
+        droplets.push({
+            mesh,
+            velocity: new THREE.Vector3(
+                Math.cos(angle) * (5 + (index % 3) * 2),
+                Math.sin(angle) * (5 + (index % 3) * 2),
+                4 + (index % 4) * 2
+            ),
+        });
+    }
+
+    scene.add(group);
+    return { group, splat, droplets };
+}
+
+function updateChickenHitEffect(effect, progress) {
+    effect.splat.scale.setScalar(0.15 + progress * 4);
+    effect.splat.material.opacity = 0.8 * (1 - progress);
+
+    for (const { mesh, velocity } of effect.droplets) {
+        mesh.position.copy(velocity).multiplyScalar(progress);
+        mesh.position.z = Math.max(
+            0.1,
+            velocity.z * progress - 8 * progress * progress
+        );
+        mesh.scale.setScalar(1 - progress * 0.7);
+        mesh.material.opacity = 1 - progress;
+    }
+}
+
 function checkVehicleCollision() {
     playerBounds.setFromObject(player);
 
     for (const vehicle of vehicles) {
         vehicleBounds.setFromObject(vehicle);
         if (!vehicleBounds.isEmpty() && playerBounds.intersectsBox(vehicleBounds)) {
+            const playerSize = playerBounds.getSize(new THREE.Vector3());
             gameStarted = false;
             playerMove = null;
-            gameOverMenu.hidden = false;
+            vehicle.visible = false;
+            collisionAnimation = {
+                elapsed: 0,
+                startX: player.position.x,
+                startY: player.position.y,
+                startRotationY: player.rotation.y,
+                startRotationZ: player.rotation.z,
+                direction: Math.sign(carSpeed),
+                tipHeight: Math.max(playerSize.x, playerSize.y) / 2,
+                explosion: createVehicleExplosion(
+                    vehicleBounds.getCenter(new THREE.Vector3())
+                ),
+                hitEffect: createChickenHitEffect(player.position),
+            };
+            updateWalkAnimation(0);
             return;
         }
     }
@@ -220,10 +424,26 @@ const gameMenu = document.querySelector("#game-menu");
 const gameOverMenu = document.querySelector("#game-over-menu");
 const playButton = document.querySelector("#play-button");
 const restartButton = document.querySelector("#restart-button");
+const cameraToggleButton = document.querySelector("#camera-toggle");
 
 playButton.addEventListener("click", () => {
     gameStarted = true;
     gameMenu.hidden = true;
+    isPovCamera = true;
+    cameraToggleButton.hidden = false;
+    cameraToggleButton.setAttribute("aria-pressed", "true");
+    cameraToggleButton.setAttribute("aria-label", "Aktifkan kamera normal");
+    cameraToggleButton.title = "Aktifkan kamera normal";
+    updateCameraPosition();
+});
+
+cameraToggleButton.addEventListener("click", () => {
+    isPovCamera = !isPovCamera;
+    const nextModeLabel = isPovCamera ? "kamera normal" : "kamera ikuti ayam";
+    cameraToggleButton.setAttribute("aria-label", `Aktifkan ${nextModeLabel}`);
+    cameraToggleButton.title = `Aktifkan ${nextModeLabel}`;
+    cameraToggleButton.setAttribute("aria-pressed", String(isPovCamera));
+    updateCameraPosition();
 });
 
 restartButton.addEventListener("click", () => {
@@ -237,6 +457,8 @@ window.addEventListener("resize",function(){
     renderer.setSize(width,height)
     camera.aspect = width/height
     camera.updateProjectionMatrix()
+    povCamera.aspect = width / height;
+    povCamera.updateProjectionMatrix();
 })
 
 //USER
@@ -246,6 +468,47 @@ function animate(frameTime){
         ? 0
         : Math.min((frameTime - previousFrameTime) / 1000, 0.05)
     previousFrameTime = frameTime
+
+    if (collisionAnimation) {
+        collisionAnimation.elapsed = Math.min(
+            collisionAnimation.elapsed + delta,
+            collisionAnimationDuration
+        );
+        const progress = collisionAnimation.elapsed / collisionAnimationDuration;
+        const easedProgress = progress * progress * (3 - 2 * progress);
+        const tipAngle = (Math.PI / 2) * easedProgress;
+        player.position.x = collisionAnimation.startX
+            + collisionAnimation.direction * 12 * easedProgress;
+        player.position.y = collisionAnimation.startY;
+        player.position.z = Math.sin(Math.PI * progress) * 5
+            + collisionAnimation.tipHeight * Math.sin(tipAngle);
+        player.rotation.y = collisionAnimation.startRotationY
+            - collisionAnimation.direction * tipAngle;
+        player.rotation.z = collisionAnimation.startRotationZ
+            + collisionAnimation.direction * (Math.PI / 6) * easedProgress;
+        updateVehicleExplosion(collisionAnimation.explosion, progress);
+        updateChickenHitEffect(collisionAnimation.hitEffect, progress);
+        updateCameraPosition();
+
+        if (progress === 1) {
+            player.position.z = collisionAnimation.tipHeight;
+            for (const effect of [
+                collisionAnimation.explosion.group,
+                collisionAnimation.hitEffect.group,
+            ]) {
+                scene.remove(effect);
+                effect.traverse((object) => {
+                    if (object.isMesh) {
+                        object.geometry.dispose();
+                        object.material.dispose();
+                    }
+                });
+            }
+            collisionAnimation = null;
+            cameraToggleButton.hidden = true;
+            gameOverMenu.hidden = false;
+        }
+    }
 
     if (gameStarted && playerMove) {
         playerMove.elapsed = Math.min(playerMove.elapsed + delta, moveDuration);
@@ -265,19 +528,21 @@ function animate(frameTime){
         }
     }
 
-    if (gameStarted) {
+    if (gameStarted || collisionAnimation || !gameOverMenu.hidden) {
         for (const vehicle of vehicles) {
             vehicle.position.x += carSpeed * delta
             if (vehicle.position.x > roadMaxX) {
                 vehicle.position.x = roadMinX
             }
         }
+    }
 
+    if (gameStarted) {
         checkVehicleCollision();
     }
 
     // pohon.rotation.y +=0.01
-    renderer.render(scene,camera)
+    renderer.render(scene, isPovCamera ? povCamera : camera)
 }
 
 requestAnimationFrame(animate)

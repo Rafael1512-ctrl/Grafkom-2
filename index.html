@@ -10,14 +10,24 @@
     <main class="game-menu" id="game-menu" aria-labelledby="menu-title">
         <section class="menu-panel">
             <p class="menu-eyebrow">PETUALANGAN DIMULAI</p>
-            <h1 id="menu-title">Penyeberangan Ayam</h1>
+            <h1 id="menu-title">Wild Cross</h1>
             <p class="menu-description">Pilih karakter untuk memulai permainan.</p>
 
             <fieldset class="character-picker">
                 <legend>Pilih Karakter</legend>
                 <label class="character-card">
                     <input type="radio" name="character" value="ayam" checked>
-                    <span class="character-icon" aria-hidden="true">🐔</span>
+                    <span class="character-icon" aria-hidden="true">
+                        <svg viewBox="0 0 64 64" fill="none">
+                            <path d="M19 48h5l2 7h-7l1-7Zm19 0h5l3 7h-7l-1-7Z" fill="#E69B35"/>
+                            <path d="M13 38c0-10 8-18 20-18 10 0 17 7 17 16 0 10-9 16-21 16-9 0-16-5-16-14Z" fill="#FFFDF4" stroke="#D8A344" stroke-width="2"/>
+                            <path d="M20 37c5-7 16-8 22-2-2 7-11 11-19 8l-3-6Z" fill="#F1C65B"/>
+                            <circle cx="43" cy="20" r="10" fill="#FFFDF4" stroke="#D8A344" stroke-width="2"/>
+                            <path d="M37 12c0-5 4-7 7-2 4-5 8-2 6 3" fill="#EF6B67"/>
+                            <path d="m51 18 10 4-10 4c1-3 1-5 0-8Z" fill="#E69B35"/>
+                            <circle cx="46" cy="18" r="1.5" fill="#30382D"/>
+                        </svg>
+                    </span>
                     <span class="character-info">
                         <strong>Ayam</strong>
                         <span>Karakter tersedia</span>
@@ -26,16 +36,36 @@
                 </label>
             </fieldset>
 
-            <button class="play-button" id="play-button" type="button">Play</button>
-            <p class="menu-hint">Karakter lain akan tersedia nanti.</p>
+            <button class="play-button" id="play-button" type="button">
+                <span>Mulai Menyeberang</span>
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M8 5.8c0-.8.9-1.3 1.6-.9l9.1 5.2a1 1 0 0 1 0 1.8l-9.1 5.2a1 1 0 0 1-1.6-.9V5.8Z" />
+                </svg>
+            </button>
+            <p class="menu-hint">
+                <span class="key-hint">W A S D</span>
+                <span>atau</span>
+                <span class="key-hint">↑ ↓ ← →</span>
+                <span>untuk bergerak</span>
+            </p>
         </section>
     </main>
+    <button class="camera-toggle" id="camera-toggle" type="button" aria-label="Aktifkan kamera ikuti ayam" title="Aktifkan kamera ikuti ayam" aria-pressed="false" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 5h-4l-2 2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2-2Z" />
+            <circle cx="12" cy="13" r="3" />
+        </svg>
+    </button>
     <div class="game-menu" id="game-over-menu" aria-labelledby="game-over-title" hidden>
         <section class="menu-panel">
             <p class="menu-eyebrow">PERMAINAN SELESAI</p>
-            <h1 id="game-over-title">Game Over</h1>
-            <p class="menu-description">Ayam tertabrak mobil.</p>
-            <button class="play-button" id="restart-button" type="button">Coba Lagi</button>
+            <h1 id="game-over-title">GAME OVER</h1>
+            <button class="play-button" id="restart-button" type="button" aria-label="Mulai ulang">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 12a9 9 0 1 0 2.64-6.36L3 8" />
+                    <path d="M3 3v5h5" />
+                </svg>
+            </button>
         </section>
     </div>
     <script type="module" src="/src/main.js"></script>
