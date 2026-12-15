@@ -11,7 +11,70 @@ import { maxTileIndex, minTileIndex, tileSize } from "./constants.js";
 
 
 const scene = new THREE.Scene()
-scene.background = new THREE.Color(0xbaf455);
+scene.background = new THREE.Color(0x9bd5f3);
+
+const skyTime = { value: 0 };
+const skyDome = new THREE.Mesh(
+    new THREE.SphereGeometry(850, 48, 32),
+    new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        uniforms: {
+            uTime: skyTime,
+        },
+        vertexShader: `
+            varying vec3 vSkyDirection;
+
+            void main() {
+                vSkyDirection = position;
+                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+        `,
+        fragmentShader: `
+            uniform float uTime;
+            varying vec3 vSkyDirection;
+
+            float hash(vec2 point) {
+                return fract(sin(dot(point, vec2(127.1, 311.7))) * 43758.5453);
+            }
+
+            float noise(vec2 point) {
+                vec2 cell = floor(point);
+                vec2 blend = fract(point);
+                blend = blend * blend * (3.0 - 2.0 * blend);
+                return mix(
+                    mix(hash(cell), hash(cell + vec2(1.0, 0.0)), blend.x),
+                    mix(hash(cell + vec2(0.0, 1.0)), hash(cell + vec2(1.0, 1.0)), blend.x),
+                    blend.y
+                );
+            }
+
+            void main() {
+                vec3 direction = normalize(vSkyDirection);
+                float height = max(direction.z, 0.0);
+                vec3 horizon = vec3(0.79, 0.91, 0.97);
+                vec3 zenith = vec3(0.19, 0.55, 0.84);
+                vec3 skyColor = mix(horizon, zenith, pow(height, 0.72));
+
+                vec2 cloudPoint = direction.xy / max(direction.z + 0.48, 0.18);
+                cloudPoint = cloudPoint * 3.2 + vec2(uTime * 0.012, uTime * 0.004);
+                float cloudShape = noise(cloudPoint) * 0.65
+                    + noise(cloudPoint * 2.1 + 8.3) * 0.35;
+                float cloudAmount = smoothstep(0.57, 0.76, cloudShape)
+                    * smoothstep(-0.15, 0.18, direction.z);
+                skyColor = mix(skyColor, vec3(0.98, 0.99, 1.0), cloudAmount * 0.72);
+
+                vec3 sunDirection = normalize(vec3(-0.48, 0.62, 0.62));
+                float sunGlow = pow(max(dot(direction, sunDirection), 0.0), 24.0);
+                skyColor += vec3(1.0, 0.78, 0.48) * sunGlow * 0.2;
+
+                gl_FragColor = vec4(skyColor, 1.0);
+            }
+        `,
+    })
+);
+skyDome.frustumCulled = false;
+scene.add(skyDome);
 
 const camera = Kamera()
 scene.add(camera)
@@ -613,8 +676,10 @@ function animate(frameTime){
     cameraYaw = THREE.MathUtils.damp(cameraYaw, targetCameraYaw, 16, delta);
     updateCameraPosition();
 
-    // pohon.rotation.y +=0.01
-    renderer.render(scene, isPovCamera ? povCamera : camera)
+    const activeCamera = isPovCamera ? povCamera : camera;
+    skyDome.position.copy(activeCamera.position);
+    skyTime.value += delta;
+    renderer.render(scene, activeCamera)
 }
 
 requestAnimationFrame(animate)
