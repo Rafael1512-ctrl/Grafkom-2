@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { GLTFLoader} from "three/examples/jsm/Addons.js";
+import { loadingManager } from "../assetLoader.js";
 
-const loader = new GLTFLoader()
+const loader = new GLTFLoader(loadingManager)
 const modelCache = new Map()
 
 function getModel(url){

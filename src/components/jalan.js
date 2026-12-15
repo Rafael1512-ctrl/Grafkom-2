@@ -1,21 +1,21 @@
 import * as THREE from "three"
 import { tilesPerRow,tileSize } from "../constants"
-import { buatGridBaris } from "./grid.js";
+import { getGridBaris } from "./grid.js";
+import { getTexture } from "../assetLoader.js";
 
-const roadTexture = new THREE.TextureLoader().load("/textures/road.jpg");
-roadTexture.colorSpace = THREE.SRGBColorSpace;
-roadTexture.wrapS = THREE.RepeatWrapping;
-roadTexture.wrapT = THREE.RepeatWrapping;
+const roadTexture = getTexture("/textures/road.jpg");
 roadTexture.repeat.set(tilesPerRow, 1);
+
+// Material jalan dibuat SEKALI dan dipakai ulang untuk semua baris jalan.
+const roadMaterial = new THREE.MeshLambertMaterial({ map: roadTexture });
 
 export function jalan(rowIndex){
     const road = new THREE.Group()
     road.position.y = rowIndex*tileSize
 
-    const foundation = new THREE.Mesh(
-        new THREE.PlaneGeometry(tilesPerRow*tileSize,tileSize),
-        new THREE.MeshLambertMaterial({ map: roadTexture })
-    )
+    // Geometri foundation dibuat SEKALI (cache) dan dipakai ulang tiap baris.
+    const roadFoundationGeometry = getRoadFoundationGeometry();
+    const foundation = new THREE.Mesh(roadFoundationGeometry, roadMaterial)
     foundation.receiveShadow = true;
     road.add(foundation)
     // bikin garis
@@ -24,11 +24,13 @@ export function jalan(rowIndex){
     const dashGap = tileSize * 0.35;
     const dashWidth = 1.5;
 
-    const dashGeometry = new THREE.PlaneGeometry(dashLength, dashWidth);
-    const dashMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const dashCount = Math.floor(
         roadLength / (dashLength + dashGap)
     );
+
+    // Geometri & material dash juga dipakai ulang antar baris jalan.
+    const dashGeometry = getDashGeometry(dashLength, dashWidth);
+    const dashMaterial = getDashMaterial();
     const markings = new THREE.InstancedMesh(
         dashGeometry,
         dashMaterial,
@@ -46,7 +48,71 @@ export function jalan(rowIndex){
     }
 
     road.add(markings)
-    road.add(buatGridBaris(0xffffff));
+    road.add(getGridBaris(0xffffff));
 
     return road
+}
+
+// --- Cache geometri/material jalan (dibuat sekali, dipakai semua baris) ---
+const roadGeometryCache = {};
+const roadMaterialCache = {};
+
+function getRoadFoundationGeometry() {
+    if (!roadGeometryCache.foundation) {
+        roadGeometryCache.foundation = new THREE.PlaneGeometry(
+            tilesPerRow * tileSize,
+            tileSize
+        );
+    }
+    return roadGeometryCache.foundation;
+}
+
+function getDashGeometry(dashLength, dashWidth) {
+    if (!roadGeometryCache.dash) {
+        roadGeometryCache.dash = new THREE.PlaneGeometry(dashLength, dashWidth);
+    }
+    return roadGeometryCache.dash;
+}
+
+function getDashMaterial() {
+    if (!roadMaterialCache.dash) {
+        roadMaterialCache.dash = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+        });
+    }
+    return roadMaterialCache.dash;
+}
+
+// Geometri baris jalan dalam koordinat dunia (posisi baris ditanam ke
+// vertex) untuk digabungkan menjadi sedikit mesh di map.js.
+// Mengembalikan array geometri, satu per material: [foundation, dashes].
+// Pemanggil WAJIB meng-clone sebelum transformasi (geometri cache bersama).
+export function createRoadWorldGeometries(rowIndex) {
+    const roadWidth = tilesPerRow * tileSize;
+    const rowY = rowIndex * tileSize;
+    const geometries = [];
+
+    // Foundation jalan
+    const foundation = getRoadFoundationGeometry().clone();
+    foundation.translate(0, rowY, 0);
+    geometries.push(foundation);
+
+    // Dash markings sebagai geometri biasa (bukan InstancedMesh)
+    const dashLength = tileSize * 0.45;
+    const dashGap = tileSize * 0.35;
+    const roadLength = roadWidth;
+    const dashCount = Math.floor(roadLength / (dashLength + dashGap));
+
+    const dashTemplate = getDashGeometry(dashLength, 1.5);
+    const dashPositions = [];
+
+    for (let index = 0; index < dashCount; index += 1) {
+        const x = -roadLength / 2 + dashLength / 2 + index * (dashLength + dashGap);
+        const dash = dashTemplate.clone();
+        dash.translate(x, rowY, 0.05);
+        dashPositions.push(dash);
+    }
+
+    geometries.push(...dashPositions);
+    return geometries;
 }

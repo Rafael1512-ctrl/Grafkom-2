@@ -1,13 +1,14 @@
 import * as THREE from "three"
 import { player, updateWalkAnimation } from "./components/ayam.js";
-import { buatMobil } from "./components/mobil.js";
-import { buattruk } from "./components/truk.js";
 import { buatBangunan } from "./components/bangunan.js";
-import { Pohon } from "./components/pohon.js";
+import { initTreeField, addTree } from "./components/pohon.js";
 import { Rumput } from "./components/rumput.js";
 import { initializeMap, map, renderMapUntil } from "./components/map.js";
 import { Kamera } from "./components/kamera.js";
-import { maxTileIndex, minTileIndex, tileSize } from "./constants.js";
+import { preloadTextures, loadingManager } from "./assetLoader.js";
+import { acquireVehicle, releaseVehicle, prewarm } from "./vehiclePool.js";
+import { clearSpatialGrid, insertIntoGrid, queryGrid } from "./spatialGrid.js";
+import { maxTileIndex, minTileIndex, tileSize, SHADOW_MAP_SIZE, SHADOW_CAMERA_EXTENT } from "./constants.js";
 
 
 const scene = new THREE.Scene()
@@ -73,7 +74,10 @@ const skyDome = new THREE.Mesh(
         `,
     })
 );
-skyDome.frustumCulled = false;
+// Aman untuk culling: dome mengikuti posisi kamera setiap frame (lihat animate()),
+// sehingga bounding sphere (radius 850) selalu berpusat di kamera dan tidak
+// akan pernah keluar dari frustum secara keliru.
+skyDome.frustumCulled = true;
 scene.add(skyDome);
 
 const camera = Kamera()
@@ -104,12 +108,24 @@ scene.add(new THREE.AmbientLight(0xffffff, 0.6));
 const light = new THREE.DirectionalLight(0xffffff, 1.5);
 light.position.set(100, -100, 200);
 light.castShadow = true;
-light.shadow.mapSize.set(2048, 2048);
+light.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+// Perluas frustum shadow camera agar menutupi seluruh area bermain
+// (sebelumnya memakai default Three.js ±5 unit, terlalu sempit).
+const extent = SHADOW_CAMERA_EXTENT;
+light.shadow.camera.left = -extent;
+light.shadow.camera.right = extent;
+light.shadow.camera.top = extent;
+light.shadow.camera.bottom = -extent;
+light.shadow.camera.near = 50;
+light.shadow.camera.far = 900;
+light.shadow.camera.updateProjectionMatrix();
 scene.add(light);
 
 scene.add(player);
 const playerStartRow = 0;
 const roadRowIndex = playerStartRow + 1;
+// Field pohon terinstansi: satu InstancedMesh per bagian model pohon.
+scene.add(initTreeField());
 scene.add(Rumput(-2));
 scene.add(Rumput(-1));
 scene.add(Rumput(playerStartRow));
@@ -137,6 +153,7 @@ let previousFrameTime = 0;
 let playerMove = null;
 let collisionAnimation = null;
 const vehicles = [];
+const lodObjects = [];
 const playerBounds = new THREE.Box3();
 const vehicleBounds = new THREE.Box3();
 const treeTiles = new Set();
@@ -157,12 +174,13 @@ function spawn_vehicles(rowIndices) {
         const spacing = carLoopWidth/vehiclesPerRow
         for (let index = 0; index < vehiclesPerRow; index +=1){
             const isTruck = Math.random() < 0.3;
-            const vehicle = isTruck ? buattruk() : buatMobil();
+            const vehicle = acquireVehicle(isTruck);
             const margin = 36
             const vehicleX = roadMinX + index * spacing + margin + Math.random()*(spacing -2 *margin)
 
             vehicle.position.set(vehicleX, rowIndex * tileSize, 0);
             vehicle.rotation.x = Math.PI / 2;
+            vehicle.userData.isTruck = isTruck;
             scene.add(vehicle);
             vehicles.push(vehicle);
         }
@@ -181,15 +199,20 @@ function spawn_pohon(grassRows) {
             const randomIndex = randomInteger(0, availableTileIndices.length - 1);
             const tileIndex = availableTileIndices.splice(randomIndex, 1)[0];
             treeTiles.add(getTileKey(tileIndex, rowIndex));
-            const tree = Pohon(tileIndex, randomInteger(20, 30));
-            tree.position.y = rowIndex * tileSize;
-            scene.add(tree);
+            addTree({
+                tileIndex,
+                rowIndex,
+                targetHeight: randomInteger(20, 30),
+            });
         }
     }
 }
 
 spawn_vehicles(initialTileRows.roadRows);
 spawn_pohon([-2, -1, ...initialTileRows.grassRows]);
+
+// Isi pool kendaraan di awal agar spawn saat gameplay tidak membuat objek baru.
+prewarm(12, scene);
 
 for (let rowIndex = -12; rowIndex <= playerStartRow; rowIndex += 1) {
     scene.add(Rumput(rowIndex));
@@ -412,13 +435,19 @@ function updateChickenHitEffect(effect, progress) {
 function checkVehicleCollision() {
     playerBounds.setFromObject(player);
 
-    for (const vehicle of vehicles) {
+    // Spatial partitioning: hanya uji kendaraan di sel player + tetangga.
+    const candidates = queryGrid(player.position.x, player.position.y);
+
+    for (const vehicle of candidates) {
         vehicleBounds.setFromObject(vehicle);
         if (!vehicleBounds.isEmpty() && playerBounds.intersectsBox(vehicleBounds)) {
             const playerSize = playerBounds.getSize(new THREE.Vector3());
             gameStarted = false;
             playerMove = null;
-            vehicle.visible = false;
+            // Kembalikan kendaraan ke pool alih-alih hanya menyembunyikannya,
+            // agar Group + model GLTF-nya bisa dipakai ulang spawn berikutnya.
+            vehicles.splice(vehicles.indexOf(vehicle), 1);
+            releaseVehicle(vehicle, vehicle.userData.isTruck);
             collisionAnimation = {
                 elapsed: 0,
                 startX: player.position.x,
@@ -555,6 +584,69 @@ const restartButton = document.querySelector("#restart-button");
 const cameraToggleButton = document.querySelector("#camera-toggle");
 const cameraHint = document.querySelector("#camera-hint");
 
+// ===== Loading screen =====
+// Overlay tampil sejak awal; progres dilacak LoadingManager (texture + GLTF).
+const loadingOverlay = document.querySelector("#loading");
+const loadingBarFill = document.querySelector("#loading-bar-fill");
+const loadingBar = loadingOverlay.querySelector(".loading-bar");
+const loadingStatus = document.querySelector("#loading-status");
+
+function setLoadingProgress(loaded, total) {
+    const percent = total > 0 ? Math.round((loaded / total) * 100) : 0;
+    loadingBarFill.style.width = `${percent}%`;
+    loadingBar.setAttribute("aria-valuenow", String(percent));
+    loadingStatus.textContent = `Memuat aset… ${percent}%`;
+}
+
+let assetsReady = false;
+let assetsFailed = false;
+
+function hideLoadingOverlay() {
+    loadingOverlay.hidden = true;
+    loadingBarFill.style.width = "100%";
+    enablePlayButton();
+}
+
+function showLoadingError(message) {
+    assetsFailed = true;
+    loadingStatus.textContent = message;
+    loadingStatus.classList.add("loading-status-error");
+    loadingBar.classList.add("loading-bar-error");
+}
+
+loadingManager.onProgress = (url, loaded, total) => {
+    setLoadingProgress(loaded, total);
+};
+
+loadingManager.onLoad = () => {
+    assetsReady = true;
+    hideLoadingOverlay();
+};
+
+loadingManager.onError = (url) => {
+    console.error(`Gagal memuat aset: ${url}`);
+    showLoadingError(
+        `Gagal memuat aset: ${url}. Coba muat ulang halaman.`
+    );
+};
+
+// Preload texture juga (menggunakan manager yang sama).
+preloadTextures().then(() => {
+    // Jika semua asset GLTF sudah selesai lebih dulu, manager.onLoad
+    // mungkin sudah terpicu; pastikan overlay tetap tersembunyi.
+    if (assetsReady && !assetsFailed) {
+        hideLoadingOverlay();
+    }
+    enablePlayButton();
+});
+
+function enablePlayButton() {
+    playButton.disabled = false;
+}
+
+// Mulai game hanya setelah semua texture selesai dimuat (atau fallback).
+playButton.disabled = true;
+
 playButton.addEventListener("click", () => {
     gameStarted = true;
     gameMenu.hidden = true;
@@ -667,6 +759,12 @@ function animate(frameTime){
                 vehicle.position.x = roadMinX
             }
         }
+
+        // Perbarui grid spatial setelah semua kendaraan bergerak.
+        clearSpatialGrid();
+        for (const vehicle of vehicles) {
+            insertIntoGrid(vehicle);
+        }
     }
 
     if (gameStarted) {
@@ -677,6 +775,10 @@ function animate(frameTime){
     updateCameraPosition();
 
     const activeCamera = isPovCamera ? povCamera : camera;
+    // Update LOD pohon & bangunan berdasarkan jarak ke kamera aktif.
+    for (const lod of lodObjects) {
+        lod.update(activeCamera);
+    }
     skyDome.position.copy(activeCamera.position);
     skyTime.value += delta;
     renderer.render(scene, activeCamera)
@@ -730,4 +832,5 @@ buildingFiles.forEach((url, index) => {
         0
     );
     scene.add(building);
+    lodObjects.push(building);
 });

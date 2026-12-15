@@ -2,6 +2,81 @@
     box-sizing: border-box;
 }
 
+/* ===== Loading screen ===== */
+.loading {
+    position: fixed;
+    inset: 0;
+    z-index: 3;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background:
+        radial-gradient(ellipse at 22% 20%, rgba(166, 200, 122, 0.22), transparent 45%),
+        linear-gradient(140deg, rgba(28, 40, 31, 0.82), rgba(38, 48, 42, 0.6));
+    backdrop-filter: blur(7px);
+}
+
+.loading[hidden] {
+    display: none;
+}
+
+.loading-panel {
+    width: min(100%, 400px);
+    padding: 34px;
+    border: 1px solid rgba(255, 255, 255, 0.7);
+    border-radius: 24px;
+    background: linear-gradient(155deg, #fffefb 0%, #f7faef 100%);
+    box-shadow: 0 24px 80px rgba(13, 24, 16, 0.28);
+    text-align: center;
+}
+
+.loading-eyebrow {
+    margin: 0 0 10px;
+    color: #678349;
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+}
+
+.loading-title {
+    margin: 0 0 22px;
+    font-size: clamp(2rem, 8vw, 2.6rem);
+    line-height: 1.05;
+    letter-spacing: -0.045em;
+    color: #242a24;
+}
+
+.loading-bar {
+    width: 100%;
+    height: 12px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: #e6edda;
+}
+
+.loading-bar-fill {
+    width: 0%;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #536d39, #a6c87a);
+    transition: width 200ms ease;
+}
+
+.loading-status {
+    margin: 14px 0 0;
+    color: #687067;
+    font-size: 0.85rem;
+}
+
+.loading-status-error {
+    color: #b51d2a;
+    font-weight: 700;
+}
+
+.loading-bar-error {
+    background: #f6d5d8;
+}
+
 body {
     margin: 0;
     overflow: hidden;

@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { GLTFLoader} from "three/examples/jsm/Addons.js";
+import { loadingManager } from "../assetLoader.js";
 
 export const player = new THREE.Group()
-const loader = new GLTFLoader()
+const loader = new GLTFLoader(loadingManager)
 const walkLegs = []
 
 export function updateWalkAnimation(progress) {
