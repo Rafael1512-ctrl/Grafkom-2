@@ -775,7 +775,8 @@ function animate(frameTime){
     updateCameraPosition();
 
     const activeCamera = isPovCamera ? povCamera : camera;
-    // Update LOD pohon & bangunan berdasarkan jarak ke kamera aktif.
+    // Update LOD bangunan background berdasarkan jarak ke kamera aktif
+    // (pohon sudah memakai InstancedMesh, bukan LOD per objek).
     for (const lod of lodObjects) {
         lod.update(activeCamera);
     }

@@ -43,9 +43,11 @@ loader.load(
         facing.rotation.z = Math.PI
         facing.add(model)
 
-        const legMaterial = new THREE.MeshStandardMaterial({
+        // MeshLambertMaterial: kaki ayam hanya butuh warna + diffuse lighting.
+        // MeshStandardMaterial (PBR) lebih berat (perhitungan specular GGX +
+        // envmap hooks) padahal tanpa metalness/envMap hasil visualnya sama.
+        const legMaterial = new THREE.MeshLambertMaterial({
             color: 0xe9a331,
-            roughness: 0.85,
         })
         for (const x of [-2, 2]) {
             const leg = new THREE.Group()
