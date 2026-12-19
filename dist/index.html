@@ -4,10 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Penyeberangan Ayam</title>
-  <script type="module" crossorigin src="/assets/index-D_xr_iHC.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-DUxDSE0w.css">
+  <script type="module" crossorigin src="/assets/index-FiFwaPMP.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-C18h2o2B.css">
 </head>
 <body>
+    <div class="vignette" id="vignette" aria-hidden="true"></div>
     <div class="loading" id="loading">
         <section class="loading-panel">
             <p class="loading-eyebrow">MEMUAT DUNIA</p>
@@ -61,11 +62,41 @@
             </p>
         </section>
     </main>
+    <div class="hud" id="hud" hidden>
+        <div class="hud-item">
+            <span class="hud-label" aria-hidden="true">Jarak</span>
+            <span class="hud-score" id="hud-distance" aria-live="polite">0 m</span>
+        </div>
+        <div class="hud-item">
+            <span class="hud-label" aria-hidden="true">Waktu</span>
+            <span class="hud-timer" id="hud-timer" aria-live="polite">30.0 s</span>
+        </div>
+        <div class="hud-item">
+            <span class="hud-label" aria-hidden="true">Best</span>
+            <span class="hud-best" id="hud-best" aria-live="polite">0 m</span>
+        </div>
+        <div class="hud-item hud-mute-item">
+            <button class="hud-mute" id="hud-mute" type="button" aria-pressed="false" aria-label="Bisukan suara">
+                <svg class="hud-mute-icon hud-mute-icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+                    <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+                    <path d="M18.5 6a9 9 0 0 1 0 12" />
+                </svg>
+                <svg class="hud-mute-icon hud-mute-icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+                    <path d="m16 9 5 6" />
+                    <path d="m21 9-5 6" />
+                </svg>
+            </button>
+        </div>
+    </div>
     <button class="camera-toggle" id="camera-toggle" type="button" aria-label="Aktifkan kamera ikuti ayam" title="Aktifkan kamera ikuti ayam" aria-pressed="false" hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M14 5h-4l-2 2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2-2Z" />
             <circle cx="12" cy="13" r="3" />
         </svg>
+        <span class="camera-toggle-label" aria-hidden="true">Kamera</span>
+        <span class="camera-toggle-tooltip" role="tooltip" aria-hidden="true">Ganti mode kamera</span>
     </button>
     <p class="camera-hint" id="camera-hint" hidden>Tahan dan geser mouse ke kiri/kanan untuk memutar kamera 360° · Shift + ←/→</p>
     <div class="game-menu" id="game-over-menu" aria-labelledby="game-over-title" hidden>
@@ -78,6 +109,28 @@
                     <path d="M3 3v5h5" />
                 </svg>
             </button>
+        </section>
+    </div>
+    <div class="game-menu" id="pause-menu" aria-labelledby="pause-title" hidden>
+        <section class="menu-panel">
+            <p class="menu-eyebrow">PERMAINAN DIJEDA</p>
+            <h1 id="pause-title">Jeda</h1>
+            <p class="menu-description">Dunia membeku sejenak — kendaraan dan ayam menunggu di posisi masing-masing.</p>
+            <div class="menu-actions">
+                <button class="play-button" id="pause-resume-button" type="button">
+                    <span>Lanjutkan</span>
+                </button>
+                <button class="play-button play-button-secondary" id="pause-restart-button" type="button">
+                    <span>Mulai Ulang</span>
+                </button>
+                <button class="play-button play-button-secondary" id="pause-start-button" type="button">
+                    <span>Menu Awal</span>
+                </button>
+            </div>
+            <p class="menu-hint">
+                <span class="key-hint">Esc</span>
+                <span>untuk melanjutkan</span>
+            </p>
         </section>
     </div>
 </body>

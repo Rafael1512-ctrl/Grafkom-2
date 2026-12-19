@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+﻿import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/Addons.js';
 import { tileSize } from "../constants.js";
 import { loadingManager } from "../assetLoader.js";
@@ -6,7 +6,7 @@ import { loadingManager } from "../assetLoader.js";
 const loader = new GLTFLoader(loadingManager);
 
 // Kapasitas maksimum instance pohon. Matrix instance = 16 float = 64 byte,
-// jadi 4096 pohon hanya ±256 KB memori CPU.
+// jadi 4096 pohon hanya ┬▒256 KB memori CPU.
 const TREE_CAPACITY = 4096;
 
 // Field pohon terinstansi: model GLTF di-load SEKALI, tiap mesh bagian
@@ -91,6 +91,19 @@ export function initTreeField() {
 }
 
 // Tambah satu pohon ke field. Aman dipanggil sebelum template siap
+// Kosongkan seluruh field pohon — dipakai saat restart permainan agar
+// instansi lama tidak menumpuk dengan baris peta yang baru.
+export function resetTreeField() {
+    state.count = 0;
+    state.pending = [];
+    for (const part of state.parts) {
+        part.count = 0;
+        part.mesh.count = 0;
+        part.mesh.instanceMatrix.needsUpdate = true;
+        part.mesh.computeBoundingSphere();
+    }
+}
+
 // (def dimasukkan queue dan diterapkan begitu loading selesai).
 export function addTree({ tileIndex, rowIndex, targetHeight }) {
     if (!state.ready) {

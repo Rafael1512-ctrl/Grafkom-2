@@ -1,18 +1,28 @@
 import * as THREE from "three"
-import { player, updateWalkAnimation } from "./components/ayam.js";
+import { player, updateWalkAnimation, playerBlobShadow, updateBlobShadowPosition } from "./components/ayam.js";
 import { buatBangunan } from "./components/bangunan.js";
-import { initTreeField, addTree } from "./components/pohon.js";
+import { initTreeField, addTree, resetTreeField } from "./components/pohon.js";
 import { Rumput } from "./components/rumput.js";
 import { initializeMap, map, renderMapUntil } from "./components/map.js";
 import { Kamera } from "./components/kamera.js";
 import { preloadTextures, loadingManager } from "./assetLoader.js";
 import { acquireVehicle, releaseVehicle, prewarm } from "./vehiclePool.js";
 import { clearSpatialGrid, insertIntoGrid, queryGrid } from "./spatialGrid.js";
-import { maxTileIndex, minTileIndex, tileSize, SHADOW_MAP_SIZE, SHADOW_CAMERA_EXTENT } from "./constants.js";
+import { audioManager } from "./audio.js";
+import { maxTileIndex, minTileIndex, tileSize, SHADOW_MAP_SIZE, SHADOW_CAMERA_EXTENT, FOG_CONFIG, POST_CONFIG, DENSITY_CONFIG, AUDIO_CONFIG, AUDIO_ENABLED } from "./constants.js";
 
 
 const scene = new THREE.Scene()
 scene.background = new THREE.Color(0x9bd5f3);
+
+// Kabut linear: ujung peta yang ter-render (terpotong) berubah bertahap
+// menjadi warna horizon langit, sehingga potongan tak terlihat.
+// near/far/warna dari FOG_CONFIG (constants.js).
+scene.fog = new THREE.Fog(
+    FOG_CONFIG.color,
+    FOG_CONFIG.near,
+    FOG_CONFIG.far
+);
 
 const skyTime = { value: 0 };
 const skyDome = new THREE.Mesh(
@@ -90,6 +100,10 @@ const povCamera = new THREE.PerspectiveCamera(
     0.1,
     1500
 );
+// AudioListener di kedua kamera: posisi mendengar = posisi kamera aktif.
+const cameraAudioListener = new THREE.AudioListener();
+camera.add(cameraAudioListener);
+povCamera.add(cameraAudioListener);
 let isPovCamera = false;
 let cameraYaw = 0;
 let targetCameraYaw = 0;
@@ -102,6 +116,15 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.appendChild(renderer.domElement)
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+// Tone mapping & color space (color grading ringan tanpa post-processing):
+// - ACESFilmicToneMapping menekan highlight & menaikkan kontras alami
+//   sehingga warna tidak terlihat jenuh/flat.
+// - outputColorSpace SRGB wajib agar hasil akhir dikonversi benar ke layar.
+// - Exposure dari config agar mudah disesuaikan.
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = POST_CONFIG.exposure;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 scene.add(new THREE.AmbientLight(0xffffff, 0.6));
 
@@ -118,12 +141,21 @@ light.shadow.camera.top = extent;
 light.shadow.camera.bottom = -extent;
 light.shadow.camera.near = 50;
 light.shadow.camera.far = 900;
+// Dengan map 1024 untuk extent 2000 unit, 1 texel ≈ 2 unit dunia;
+// normalBias mencegah "bopeng" (shadow acne) tanpa memicu peter-panning.
+light.shadow.normalBias = 2;
+light.shadow.bias = -0.0005;
 light.shadow.camera.updateProjectionMatrix();
 scene.add(light);
 
 scene.add(player);
+// Blob shadow ayam di tanah (mengikuti posisi ayam via updateBlobShadowPosition).
+scene.add(playerBlobShadow);
 const playerStartRow = 0;
 const roadRowIndex = playerStartRow + 1;
+// Semua baris jalan yang pernah di-generate — dipakai untuk menghitung
+// bonus waktu per lajur jalan yang dilalui ayam.
+const knownRoadRows = new Set();
 // Field pohon terinstansi: satu InstancedMesh per bagian model pohon.
 scene.add(initTreeField());
 scene.add(Rumput(-2));
@@ -133,6 +165,7 @@ initializeMap(roadRowIndex);
 scene.add(map);
 const rowsAhead = 20;
 const initialTileRows = renderMapUntil(playerStartRow + rowsAhead);
+initialTileRows.roadRows.forEach((roadRow) => knownRoadRows.add(roadRow));
 
 
 const playerStartTileIndex = 0;
@@ -150,12 +183,54 @@ const carLoopWidth = roadMaxX - roadMinX;
 const carSpeed = 200;
 const moveDuration = 0.24;
 let previousFrameTime = 0;
+let lastFrameDelta = 0;
 let playerMove = null;
 let collisionAnimation = null;
+let paused = false;
+
+// Transisi fade overlay menu (start/jeda/game over).
+const OVERLAY_FADE_MS = 260;
+// Timer hide yang tertunda per overlay — showOverlay harus MEMBATALKANNYA,
+// kalau tidak, hidden = true yang tertunda menyembunyikan menu yang baru
+// saja ditampilkan (tombol "tidak terlihat" padahal state jeda aktif).
+const overlayHideTimers = new Map();
+
+function showOverlay(el) {
+    const pendingHide = overlayHideTimers.get(el);
+    if (pendingHide !== undefined) {
+        clearTimeout(pendingHide);
+        overlayHideTimers.delete(el);
+    }
+    el.hidden = false;
+    el.classList.remove("overlay-fade-out");
+    el.classList.add("overlay-fade-in");
+}
+
+function hideOverlay(el) {
+    if (el.hidden) {
+        return;
+    }
+    el.classList.add("overlay-fade-out");
+    const hideTimer = setTimeout(() => {
+        el.hidden = true;
+        el.classList.remove("overlay-fade-out");
+        overlayHideTimers.delete(el);
+    }, OVERLAY_FADE_MS);
+    overlayHideTimers.set(el, hideTimer);
+}
 const vehicles = [];
 const lodObjects = [];
 const playerBounds = new THREE.Box3();
-const vehicleBounds = new THREE.Box3();
+// Bounding player relatif terhadap posisinya (dihitung sekali), untuk
+// update murah per frame: copy + translate, tanpa setFromObject().
+const playerBoundsRelative = new THREE.Box3();
+let playerBoundsReady = false;
+// Scratch vector bersama (hindari alokasi di dalam loop per frame):
+// dipakai oleh kamera, collision, dan perhitungan box.
+const _negateVector = new THREE.Vector3();
+const _cameraOffset = new THREE.Vector3();
+const _povTarget = new THREE.Vector3();
+const _collisionVector = new THREE.Vector3();
 const treeTiles = new Set();
 let gameStarted = false;
 const collisionAnimationDuration = 1.1;
@@ -168,33 +243,108 @@ function randomInteger(minimum, maximum) {
     return Math.floor(Math.random() * (maximum - minimum + 1)) + minimum;
 }
 
-const vehiclesPerRow = 2
+// Zona kepadatan untuk sebuah baris: pilih zona berdasarkan jarak baris
+// dari baris player (dalam tile). Dipakai kendaraan & pohon.
+let currentRow = 0; // diperbarui saat player bergerak
+function getDensityZone(rowIndex) {
+    const distance = Math.abs(rowIndex - currentRow);
+    for (const zone of DENSITY_CONFIG.zones) {
+        if (distance <= zone.maxDistanceTiles) {
+            return zone;
+        }
+    }
+    return DENSITY_CONFIG.zones[DENSITY_CONFIG.zones.length - 1];
+}
+
+// Jumlah kendaraan per lajur untuk baris ini (dari zona kepadatan).
+function getVehicleCountFor(rowIndex) {
+    return getDensityZone(rowIndex).vehicleCount;
+}
+
+// Buat posisi kendaraan yang TERDISTRIBUSI merata di loop jalan dengan
+// jarak minimum antar kendaraan terjamin (tidak bertumpuk).
+// slotWidth = ukuran slot milik tiap kendaraan; posisi acak di dalam
+// slot, dengan pengecekan jarak ke kendaraan yang sudah ditempatkan.
+function placeVehicleX(count, rowIndex, rng) {
+    const minGap = DENSITY_CONFIG.vehicleMinGap;
+    const edgeMargin = DENSITY_CONFIG.vehicleEdgeMargin;
+    const usableWidth = carLoopWidth - edgeMargin * 2;
+    const slotWidth = usableWidth / count;
+
+    const placedX = [];
+    const positions = [];
+
+    for (let index = 0; index < count; index += 1) {
+        const slotStart = roadMinX + edgeMargin + index * slotWidth;
+        const jitter = rng() * Math.max(0, slotWidth - minGap);
+        let x = slotStart + jitter;
+
+        // Cek jarak ke semua kendaraan yang sudah ditempatkan di lajur ini;
+        // jika bertabrakan (termasuk wrap-around loop), geser ke posisi
+        // tengah slot sebagai jaminan jarak minimum.
+        const slotCenter = slotStart + slotWidth / 2;
+        let conflict = false;
+        for (const other of placedX) {
+            let gap = Math.abs(x - other);
+            const wrapGap = carLoopWidth - gap;
+            if (Math.min(gap, wrapGap) < minGap) {
+                conflict = true;
+                break;
+            }
+        }
+        if (conflict) {
+            x = slotCenter;
+        }
+
+        placedX.push(x);
+        positions.push(x);
+    }
+
+    return positions;
+}
+
 function spawn_vehicles(rowIndices) {
     for (const rowIndex of rowIndices) {
-        const spacing = carLoopWidth/vehiclesPerRow
-        for (let index = 0; index < vehiclesPerRow; index +=1){
+        const count = getVehicleCountFor(rowIndex);
+        const positions = placeVehicleX(count, rowIndex, Math.random);
+
+        for (let index = 0; index < count; index += 1) {
             const isTruck = Math.random() < 0.3;
             const vehicle = acquireVehicle(isTruck);
-            const margin = 36
-            const vehicleX = roadMinX + index * spacing + margin + Math.random()*(spacing -2 *margin)
 
-            vehicle.position.set(vehicleX, rowIndex * tileSize, 0);
+            vehicle.position.set(positions[index], rowIndex * tileSize, 0);
             vehicle.rotation.x = Math.PI / 2;
             vehicle.userData.isTruck = isTruck;
+
+            // Siapkan container collision box (Box3 dihitung lazy di
+            // checkVehicleCollision, setelah model GLTF termuat —
+            // karena pasangModelKendaraan bersifat async).
+            if (!vehicle.userData.collisionBox) {
+                vehicle.userData.collisionBox = new THREE.Box3();
+                vehicle.userData.collisionBoxRelative = new THREE.Box3();
+                vehicle.userData.collisionBoxComputed = false;
+            }
+
             scene.add(vehicle);
             vehicles.push(vehicle);
         }
     }
 }
 
+// Daftar tile yang tersedia dipakai ulang antar baris (di-reset dengan
+// length = 0, bukan dialokasikan baru) — spawn_pohon dipanggil tiap pemain maju.
+const availableTileIndices = [];
+
 function spawn_pohon(grassRows) {
     for (const rowIndex of grassRows) {
-        const availableTileIndices = [];
+        const zone = getDensityZone(rowIndex);
+        const treeCount = randomInteger(zone.treeMin, zone.treeMax);
+
+        availableTileIndices.length = 0;
         for (let tileIndex = minTileIndex; tileIndex <= maxTileIndex; tileIndex += 1) {
             availableTileIndices.push(tileIndex);
         }
 
-        const treeCount = randomInteger(10, 15);
         for (let index = 0; index < treeCount; index += 1) {
             const randomIndex = randomInteger(0, availableTileIndices.length - 1);
             const tileIndex = availableTileIndices.splice(randomIndex, 1)[0];
@@ -221,10 +371,13 @@ for (let rowIndex = -12; rowIndex <= playerStartRow; rowIndex += 1) {
 const cameraMinTargetX = -15 * tileSize;
 const cameraMaxTargetX = 22 * tileSize;
 
-function orbitCameraOffset(x, y, z, yaw) {
+// orbitCameraOffset menulis hasil ke vector SCRATCH yang diberikan
+// (bukan mengembalikan Vector3 baru) — fungsi ini dipanggil beberapa kali
+// per frame dari updateCameraPosition.
+function orbitCameraOffset(x, y, z, yaw, target) {
     const horizontalDistance = Math.hypot(x, y);
     const azimuth = Math.atan2(y, x) + yaw;
-    return new THREE.Vector3(
+    return target.set(
         horizontalDistance * Math.cos(azimuth),
         horizontalDistance * Math.sin(azimuth),
         z
@@ -233,19 +386,19 @@ function orbitCameraOffset(x, y, z, yaw) {
 
 function updateCameraPosition() {
     if (isPovCamera) {
-        const target = new THREE.Vector3(
+        _povTarget.set(
             player.position.x,
             player.position.y + 8,
             player.position.z + 4
         );
-        const povOffset = orbitCameraOffset(36, -28, 20, cameraYaw);
+        orbitCameraOffset(36, -28, 20, cameraYaw, _cameraOffset);
         povCamera.position.set(
-            target.x + povOffset.x,
-            target.y + povOffset.y,
-            target.z + povOffset.z
+            _povTarget.x + _cameraOffset.x,
+            _povTarget.y + _cameraOffset.y,
+            _povTarget.z + _cameraOffset.z
         );
         povCamera.up.set(0, 0, 1);
-        povCamera.lookAt(target);
+        povCamera.lookAt(_povTarget);
         return;
     }
 
@@ -255,45 +408,52 @@ function updateCameraPosition() {
         cameraMaxTargetX
     );
 
-    const followOffset = orbitCameraOffset(
+    orbitCameraOffset(
         cameraFollowOffset.x,
         cameraFollowOffset.y,
         cameraFollowOffsetZ,
-        cameraYaw
+        cameraYaw,
+        _cameraOffset
     );
-    camera.position.x = targetX + followOffset.x;
-    camera.position.y = player.position.y + followOffset.y;
-    camera.position.z = followOffset.z;
+    camera.position.x = targetX + _cameraOffset.x;
+    camera.position.y = player.position.y + _cameraOffset.y;
+    camera.position.z = _cameraOffset.z;
     camera.lookAt(targetX, player.position.y, 0);
 }
 
-function createVehicleExplosion(position) {
-    const group = new THREE.Group();
-    group.position.copy(position);
-
-    const flash = new THREE.Mesh(
-        new THREE.SphereGeometry(1, 12, 8),
-        new THREE.MeshBasicMaterial({
-            color: 0xff4a12,
-            transparent: true,
-            opacity: 0.9,
-            depthWrite: false,
-        })
-    );
-    group.add(flash);
-
-    const core = new THREE.Mesh(
-        new THREE.SphereGeometry(1, 10, 8),
-        new THREE.MeshBasicMaterial({
-            color: 0xfff29a,
-            transparent: true,
-            opacity: 1,
-            depthWrite: false,
-        })
-    );
-    group.add(core);
-
+// ===== Aset efek tabrakan — dibangun SEKALI, dipakai ulang =====
+// Geometri, material, arah api/asap, dan quaternion api tidak berubah antar
+// tabrakan: semua di-precompute di sini. createVehicleExplosion /
+// createChickenHitEffect di bawah hanya menyusun Group + Mesh baru dari
+// aset ini, sehingga tidak ada geometry/material/Vector3 baru per tabrakan.
+function buildExplosionAssets() {
     const flameColors = [0xff3415, 0xff6818, 0xffa51f, 0xffe14a];
+    const smokeColors = [0x51483e, 0x716050];
+    const upVector = new THREE.Vector3(0, 1, 0);
+
+    const makeBasic = (color, opacity) => new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+    });
+
+    // Api: hanya 12 varian ConeGeometry unik (3 radius × 4 tinggi).
+    const coneGeometries = [];
+    for (let radiusVariant = 0; radiusVariant < 3; radiusVariant += 1) {
+        for (let heightVariant = 0; heightVariant < 4; heightVariant += 1) {
+            coneGeometries.push(
+                new THREE.ConeGeometry(
+                    1.3 + radiusVariant * 0.35,
+                    6 + heightVariant * 2,
+                    6
+                )
+            );
+        }
+    }
+
+    const flameMaterials = flameColors.map((color) => makeBasic(color, 1));
+
     const flames = [];
     for (let index = 0; index < 24; index += 1) {
         const angle = (index / 24) * Math.PI * 2;
@@ -302,48 +462,101 @@ function createVehicleExplosion(position) {
             Math.sin(angle) * (10 + (index % 4) * 2),
             7 + (index % 5) * 2
         );
-        const mesh = new THREE.Mesh(
-            new THREE.ConeGeometry(1.3 + (index % 3) * 0.35, 6 + (index % 4) * 2, 6),
-            new THREE.MeshBasicMaterial({
-                color: flameColors[index % flameColors.length],
-                transparent: true,
-                opacity: 1,
-                depthWrite: false,
-            })
-        );
-        mesh.quaternion.setFromUnitVectors(
-            new THREE.Vector3(0, 1, 0),
-            velocity.clone().normalize()
-        );
-        group.add(mesh);
         flames.push({
-            mesh,
+            geometry: coneGeometries[(index % 3) * 4 + (index % 4)],
+            material: flameMaterials[index % flameMaterials.length],
             velocity,
+            quaternion: new THREE.Quaternion().setFromUnitVectors(
+                upVector,
+                velocity.clone().normalize()
+            ),
         });
     }
 
+    // Asap: satu geometri sphere bersama + dua material warna.
+    const smokeGeometry = new THREE.SphereGeometry(1, 8, 6);
+    const smokeMaterials = smokeColors.map((color) => makeBasic(color, 0));
     const smoke = [];
-    const smokeColors = [0x51483e, 0x716050];
     for (let index = 0; index < 10; index += 1) {
         const angle = (index / 10) * Math.PI * 2;
-        const mesh = new THREE.Mesh(
-            new THREE.SphereGeometry(1, 8, 6),
-            new THREE.MeshBasicMaterial({
-                color: smokeColors[index % smokeColors.length],
-                transparent: true,
-                opacity: 0,
-                depthWrite: false,
-            })
-        );
-        group.add(mesh);
         smoke.push({
-            mesh,
+            geometry: smokeGeometry,
+            material: smokeMaterials[index % smokeMaterials.length],
             velocity: new THREE.Vector3(
                 Math.cos(angle) * (4 + (index % 3) * 2),
                 Math.sin(angle) * (4 + (index % 3) * 2),
                 8 + (index % 4) * 2
             ),
         });
+    }
+
+    // Splat + droplet efek tabrakan ayam.
+    const dropletGeometry = new THREE.SphereGeometry(0.7, 7, 5);
+    const dropletMaterials = [
+        makeBasic(0xc92230, 0.95),
+        makeBasic(0x8f1422, 0.95),
+    ];
+    const droplets = [];
+    for (let index = 0; index < 9; index += 1) {
+        const angle = (index / 9) * Math.PI * 2;
+        droplets.push({
+            geometry: dropletGeometry,
+            material: dropletMaterials[index % dropletMaterials.length],
+            velocity: new THREE.Vector3(
+                Math.cos(angle) * (5 + (index % 3) * 2),
+                Math.sin(angle) * (5 + (index % 3) * 2),
+                4 + (index % 4) * 2
+            ),
+        });
+    }
+
+    return {
+        flashGeometry: new THREE.SphereGeometry(1, 12, 8),
+        flashMaterial: makeBasic(0xff4a12, 0.9),
+        coreGeometry: new THREE.SphereGeometry(1, 10, 8),
+        coreMaterial: makeBasic(0xfff29a, 1),
+        splatGeometry: new THREE.CircleGeometry(1, 12),
+        splatMaterial: makeBasic(0xb51d2a, 0.8),
+        flames,
+        smoke,
+        droplets,
+    };
+}
+
+const explosionAssets = buildExplosionAssets();
+
+// Efek tabrakan: Group + Mesh baru per tabrakan (object JS ringan),
+// tetapi SEMUA geometry/material/velocity/quaternion diambil dari aset
+// yang sudah dibangun di atas.
+function createVehicleExplosion(position) {
+    const group = new THREE.Group();
+    group.position.copy(position);
+
+    const flash = new THREE.Mesh(
+        explosionAssets.flashGeometry,
+        explosionAssets.flashMaterial
+    );
+    group.add(flash);
+
+    const core = new THREE.Mesh(
+        explosionAssets.coreGeometry,
+        explosionAssets.coreMaterial
+    );
+    group.add(core);
+
+    const flames = [];
+    for (const asset of explosionAssets.flames) {
+        const mesh = new THREE.Mesh(asset.geometry, asset.material);
+        mesh.quaternion.copy(asset.quaternion);
+        group.add(mesh);
+        flames.push({ mesh, velocity: asset.velocity });
+    }
+
+    const smoke = [];
+    for (const asset of explosionAssets.smoke) {
+        const mesh = new THREE.Mesh(asset.geometry, asset.material);
+        group.add(mesh);
+        smoke.push({ mesh, velocity: asset.velocity });
     }
 
     scene.add(group);
@@ -378,39 +591,18 @@ function createChickenHitEffect(position) {
     group.position.z = 0.2;
 
     const splat = new THREE.Mesh(
-        new THREE.CircleGeometry(1, 12),
-        new THREE.MeshBasicMaterial({
-            color: 0xb51d2a,
-            transparent: true,
-            opacity: 0.8,
-            depthWrite: false,
-        })
+        explosionAssets.splatGeometry,
+        explosionAssets.splatMaterial
     );
     splat.scale.setScalar(0.15);
     group.add(splat);
 
     const droplets = [];
-    for (let index = 0; index < 9; index += 1) {
-        const angle = (index / 9) * Math.PI * 2;
-        const mesh = new THREE.Mesh(
-            new THREE.SphereGeometry(0.7, 7, 5),
-            new THREE.MeshBasicMaterial({
-                color: index % 2 === 0 ? 0xc92230 : 0x8f1422,
-                transparent: true,
-                opacity: 0.95,
-                depthWrite: false,
-            })
-        );
+    for (const asset of explosionAssets.droplets) {
+        const mesh = new THREE.Mesh(asset.geometry, asset.material);
         mesh.scale.set(0.65, 0.85, 1.2);
         group.add(mesh);
-        droplets.push({
-            mesh,
-            velocity: new THREE.Vector3(
-                Math.cos(angle) * (5 + (index % 3) * 2),
-                Math.sin(angle) * (5 + (index % 3) * 2),
-                4 + (index % 4) * 2
-            ),
-        });
+        droplets.push({ mesh, velocity: asset.velocity });
     }
 
     scene.add(group);
@@ -433,17 +625,57 @@ function updateChickenHitEffect(effect, progress) {
 }
 
 function checkVehicleCollision() {
-    playerBounds.setFromObject(player);
+    // Bounding player: dihitung SEKALI secara lazy (setelah model termuat),
+    // disimpan relatif terhadap posisi, lalu tiap frame cukup di-translate
+    // mengikuti posisi player — tanpa setFromObject() yang men-traverse
+    // seluruh hierarki mesh setiap frame.
+    if (!playerBoundsReady) {
+        if (player.children.length === 0) {
+            return; // model belum termuat — tidak ada yang bisa ditabrak
+        }
+        playerBounds.setFromObject(player);
+        _negateVector.copy(player.position).negate();
+        playerBoundsRelative.copy(playerBounds).translate(_negateVector);
+        playerBoundsReady = true;
+    } else {
+        playerBounds.copy(playerBoundsRelative).translate(player.position);
+    }
 
     // Spatial partitioning: hanya uji kendaraan di sel player + tetangga.
     const candidates = queryGrid(player.position.x, player.position.y);
 
     for (const vehicle of candidates) {
-        vehicleBounds.setFromObject(vehicle);
-        if (!vehicleBounds.isEmpty() && playerBounds.intersectsBox(vehicleBounds)) {
-            const playerSize = playerBounds.getSize(new THREE.Vector3());
+        // Box kendaraan: dihitung SEKALI (saat model GLTF sudah termuat),
+        // disimpan relatif terhadap posisi, lalu tiap frame hanya di-translate.
+        // Kendaraan rigid: rotasi (π/2) dan bentuknya tidak pernah berubah.
+        const data = vehicle.userData;
+        if (!data.collisionBoxComputed && vehicle.children.length > 0) {
+            vehicle.updateMatrixWorld(true);
+            data.collisionBox.setFromObject(vehicle);
+            _negateVector.copy(vehicle.position).negate();
+            data.collisionBoxRelative.copy(data.collisionBox).translate(_negateVector);
+            data.collisionBoxComputed = true;
+        }
+
+        if (!data.collisionBoxComputed) {
+            continue; // model belum termuat untuk kendaraan ini — lewati
+        }
+
+        const vehicleBox = data.collisionBox
+            .copy(data.collisionBoxRelative)
+            .translate(vehicle.position);
+
+        if (playerBounds.intersectsBox(vehicleBox)) {
+            const playerSize = playerBounds.getSize(_collisionVector);
             gameStarted = false;
             playerMove = null;
+            // Crash diputar dulu, musik & mesin berhenti, context suspend
+            // setelahnya (tidak memotong suara crash).
+            try {
+                audioManager.gameOverAudio();
+            } catch (error) {
+                console.warn("gameOverAudio gagal:", error);
+            }
             // Kembalikan kendaraan ke pool alih-alih hanya menyembunyikannya,
             // agar Group + model GLTF-nya bisa dipakai ulang spawn berikutnya.
             vehicles.splice(vehicles.indexOf(vehicle), 1);
@@ -457,7 +689,7 @@ function checkVehicleCollision() {
                 direction: Math.sign(carSpeed),
                 tipHeight: Math.max(playerSize.x, playerSize.y) / 2,
                 explosion: createVehicleExplosion(
-                    vehicleBounds.getCenter(new THREE.Vector3())
+                    vehicleBox.getCenter(_collisionVector)
                 ),
                 hitEffect: createChickenHitEffect(player.position),
             };
@@ -474,6 +706,7 @@ function startPlayerMove(targetX, targetY) {
 
     if (targetY > player.position.y) {
         const newTileRows = renderMapUntil(targetY / tileSize + rowsAhead);
+        newTileRows.roadRows.forEach((roadRow) => knownRoadRows.add(roadRow));
         spawn_vehicles(newTileRows.roadRows);
         spawn_pohon(newTileRows.grassRows);
     }
@@ -495,11 +728,13 @@ function startPlayerMove(targetX, targetY) {
         targetY,
         elapsed: 0,
     };
+    // Perbarui baris acuan zona kepadatan (dipakai getDensityZone).
+    currentRow = Math.round(targetY / tileSize);
     return true;
 }
 
 function process_keyboard(event) {
-    if (!gameStarted || event.repeat) {
+    if (!gameStarted || paused || event.repeat) {
         return;
     }
 
@@ -539,6 +774,9 @@ function process_keyboard(event) {
         return;
     }
 
+    // Gerakan pertama juga menutup tutorial (pemain sudah mulai bermain).
+    hideCameraHint();
+
     event.preventDefault();
 }
 
@@ -563,6 +801,9 @@ renderer.domElement.addEventListener("pointermove", (event) => {
     const deltaX = event.clientX - previousCameraPointerX;
     previousCameraPointerX = event.clientX;
     targetCameraYaw -= deltaX * 0.006;
+
+    // Interaksi kamera = pemain sudah mencoba hint; tutup tutorial.
+    hideCameraHint();
 });
 
 function stopCameraDrag(event) {
@@ -579,10 +820,359 @@ renderer.domElement.addEventListener("pointercancel", stopCameraDrag);
 
 const gameMenu = document.querySelector("#game-menu");
 const gameOverMenu = document.querySelector("#game-over-menu");
+const pauseMenu = document.querySelector("#pause-menu");
 const playButton = document.querySelector("#play-button");
 const restartButton = document.querySelector("#restart-button");
+const pauseResumeButton = document.querySelector("#pause-resume-button");
+const pauseRestartButton = document.querySelector("#pause-restart-button");
+const pauseStartButton = document.querySelector("#pause-start-button");
 const cameraToggleButton = document.querySelector("#camera-toggle");
 const cameraHint = document.querySelector("#camera-hint");
+
+// ===== HUD jarak, timer, dan best =====
+// - Jarak: 1 langkah maju = 1 meter (menggantikan skor lama yang bug —
+//   player.position.y sudah = targetY saat fungsi dipanggil, sehingga
+//   rowCrossed selalu 0).
+// - Timer: 30 detik di awal, terus berkurang saat game berjalan (ayam diam
+//   atau gerak kiri/kanan tetap memotong waktu), +2 detik setiap kali ayam
+//   berhasil melewati satu lajur jalan.
+// - Best: jarak terjauh sesi ini (di memori, reset per reload).
+// Teks di-update HANYA saat nilai tampilan berubah, bukan setiap frame.
+const hudElement = document.querySelector("#hud");
+const hudDistanceElement = document.querySelector("#hud-distance");
+const hudTimerElement = document.querySelector("#hud-timer");
+const hudBestElement = document.querySelector("#hud-best");
+const hudMuteButton = document.querySelector("#hud-mute");
+
+const TIMER_START_SECONDS = 30.0;
+const TIMER_BONUS_PER_ROAD_CROSS = 0.5;
+const DISTANCE_STEP_METERS = 1; // 1 langkah maju = 1 meter
+
+let distanceMeters = 0;
+let bestDistanceMeters = 0;
+let timerSeconds = TIMER_START_SECONDS;
+let timerRunning = false;
+
+// Cache nilai tampilan terakhir — update DOM hanya saat berubah.
+let lastShownDistance = null;
+let lastShownTimer = null;
+let lastShownBest = null;
+
+function renderHudDistance() {
+    const value = `${distanceMeters} m`;
+    if (value === lastShownDistance) {
+        return;
+    }
+    lastShownDistance = value;
+    hudDistanceElement.textContent = value;
+    hudDistanceElement.classList.add("hud-score-pop");
+    setTimeout(() => hudDistanceElement.classList.remove("hud-score-pop"), 180);
+}
+
+function renderHudTimer() {
+    // Tampil dengan satu angka desimal, contoh: 28.2 s
+    const value = `${timerSeconds.toFixed(1)} s`;
+    if (value === lastShownTimer) {
+        return;
+    }
+    lastShownTimer = value;
+    hudTimerElement.textContent = value;
+
+    // Peringatan visual saat waktu kritis.
+    hudTimerElement.classList.toggle("hud-timer-critical", timerSeconds <= 5);
+}
+
+function renderHudBest() {
+    const value = `${bestDistanceMeters} m`;
+    if (value === lastShownBest) {
+        return;
+    }
+    lastShownBest = value;
+    hudBestElement.textContent = value;
+}
+
+// Kurangi waktu tiap frame (dipanggil dari animate dengan delta detik).
+// Berjalan selama game aktif — ayam diam, maju, atau menyamping sama saja.
+function updateHudTimer(delta) {
+    if (!timerRunning || timerSeconds <= 0) {
+        return;
+    }
+
+    timerSeconds = Math.max(0, timerSeconds - delta);
+    renderHudTimer();
+
+    // Waktu habis = game over (mengikuti alur yang sama dengan tabrakan).
+    if (timerSeconds <= 0) {
+        endGameByTimeout();
+    }
+}
+
+function startHudTimer() {
+    timerSeconds = TIMER_START_SECONDS;
+    timerRunning = true;
+    renderHudTimer();
+}
+
+function stopHudTimer() {
+    timerRunning = false;
+}
+
+// ===== Klakson kendaraan yang mendekati ayam =====
+// Saat kendaraan terdekat masuk radius trigger & cooldown habis, klakson
+// posisional diputar dari posisi kendaraan itu (terdengar dari arahnya).
+let hornCooldown = 0;
+
+function triggerNearbyHorn() {
+    hornCooldown = Math.max(0, hornCooldown - lastFrameDelta);
+    if (hornCooldown > 0) {
+        return;
+    }
+
+    let nearest = null;
+    let nearestDistance = Infinity;
+    for (const vehicle of vehicles) {
+        const distance = vehicle.position.distanceTo(player.position);
+        if (distance < nearestDistance) {
+            nearestDistance = distance;
+            nearest = vehicle;
+        }
+    }
+
+    if (
+        nearest &&
+        nearestDistance <= AUDIO_CONFIG.horn.triggerDistance
+    ) {
+        audioManager.playHornAt(nearest.position);
+        hornCooldown =
+            AUDIO_CONFIG.horn.cooldownMin +
+            Math.random() * AUDIO_CONFIG.horn.cooldownExtra;
+    }
+}
+
+// Waktu habis = game over — alur visual sama dengan game over
+// tabrakan (tanpa ledakan/splat; ayam tetap berdiri).
+function endGameByTimeout() {
+    if (!gameStarted) {
+        return;
+    }
+    gameStarted = false;
+    playerMove = null;
+    stopHudTimer();
+    try {
+        audioManager.stopGameplayAudio();
+    } catch (error) {
+        console.warn("stopGameplayAudio gagal:", error);
+    }
+    updateCameraPosition();
+    cameraToggleButton.hidden = true;
+    cameraHint.hidden = true;
+    hudElement.hidden = true;
+    gameOverMenu.hidden = false;
+}
+
+// Ayam baru saja tiba di tujuan gerakan. Dipanggil SEBELUM player.position
+// ditimpa target, dengan startX/startY asli sebagai argumen.
+function onPlayerMoveFinished(startX, startY, targetX, targetY) {
+    const startTileRow = Math.round(startY / tileSize);
+    const endTileRow = Math.round(targetY / tileSize);
+
+    // Jarak: hanya langkah MAJU (melewati lajur jalan) yang dihitung meter;
+    // 1 langkah maju = 1 meter. Mundur/menyamping tidak menambah.
+    if (endTileRow > startTileRow) {
+        distanceMeters += DISTANCE_STEP_METERS * (endTileRow - startTileRow);
+        if (distanceMeters > bestDistanceMeters) {
+            bestDistanceMeters = distanceMeters;
+            renderHudBest();
+        }
+        renderHudDistance();
+        // Bunyi cluck pendek di setiap langkah maju (audio tidak boleh
+        // menghentikan update game bila gagal).
+        try {
+            audioManager.playCluck();
+        } catch (error) {
+            console.warn("playCluck gagal:", error);
+        }
+    }
+
+    // Bonus waktu: setiap LAJUR JALAN yang dilalui maju (+2 detik).
+    const roadRowsBetween = countRoadRowsBetween(startTileRow, endTileRow);
+    if (roadRowsBetween > 0 && timerRunning) {
+        timerSeconds += TIMER_BONUS_PER_ROAD_CROSS * roadRowsBetween;
+        renderHudTimer();
+    }
+}
+
+// Hitung berapa baris jalan di antara dua baris tile (inklusif).
+function countRoadRowsBetween(fromRow, toRow) {
+    let count = 0;
+    for (let row = fromRow; row <= toRow; row += 1) {
+        if (knownRoadRows.has(row)) {
+            count += 1;
+        }
+    }
+    return count;
+}
+
+// ===== Jeda / mulai ulang / menu awal =====
+function pauseGame() {
+    if (!gameStarted || paused) {
+        return;
+    }
+    paused = true;
+    showOverlay(pauseMenu);
+    pauseResumeButton.focus(); // Enter langsung melanjutkan
+    renderer.domElement.style.cursor = "";
+    // Audio ikut dijeda: context suspend (musik, mesin, sfx semua senyap).
+    try {
+        audioManager.suspend();
+        audioManager.stopEngine();
+    } catch (error) {
+        console.warn("pause audio gagal:", error);
+    }
+}
+
+function resumeGame() {
+    if (!paused) {
+        return;
+    }
+    paused = false;
+    hideOverlay(pauseMenu);
+    renderer.domElement.style.cursor = "grab";
+    // Audio dilanjutkan bersamaan dengan game.
+    try {
+        audioManager.resume();
+    } catch (error) {
+        console.warn("resume audio gagal:", error);
+    }
+}
+
+// Reset state game secara menyeluruh lalu langsung mulai permainan baru.
+// Dipakai tombol Restart (jeda & game over) dan tombol Play di menu awal.
+function startNewGame() {
+    // 1) Kendaraan kembali ke pool (state instans direset saat spawn).
+    for (const vehicle of vehicles.splice(0)) {
+        releaseVehicle(vehicle, vehicle.userData.isTruck);
+    }
+
+    // 2) Pohon & tile pohon direset (field instansi dikosongkan).
+    resetTreeField();
+    treeTiles.clear();
+
+    // 3) Efek tabrakan tersisa dikeluarkan dari scene (aset tetap dipakai ulang).
+    if (collisionAnimation) {
+        scene.remove(collisionAnimation.explosion.group);
+        scene.remove(collisionAnimation.hitEffect.group);
+        collisionAnimation = null;
+    }
+
+    // 4) Peta dibangun ulang dari awal; registry baris jalan ikut direset.
+    initializeMap(roadRowIndex);
+    knownRoadRows.clear();
+    const tileRows = renderMapUntil(playerStartRow + rowsAhead);
+    tileRows.roadRows.forEach((roadRow) => knownRoadRows.add(roadRow));
+    spawn_vehicles(tileRows.roadRows);
+    spawn_pohon(tileRows.grassRows);
+
+    // 5) Player kembali ke titik & orientasi awal.
+    player.position.set(playerStartTileIndex * tileSize, playerStartRow * tileSize, 0);
+    player.rotation.set(0, 0, 0);
+    updateWalkAnimation(0);
+    playerMove = null;
+
+    // 6) HUD: jarak 0, timer kembali 30 detik, best dipertahankan.
+    distanceMeters = 0;
+    renderHudDistance();
+    currentRow = 0;
+    startHudTimer();
+
+    // 7) Kamera kembali ke yaw awal.
+    cameraYaw = 0;
+    targetCameraYaw = 0;
+
+    // 8) State game & UI.
+    paused = false;
+    gameStarted = true;
+    hideOverlay(pauseMenu);
+    hideOverlay(gameOverMenu);
+    hideOverlay(gameMenu);
+    hudElement.hidden = false;
+    cameraToggleButton.hidden = false;
+    cameraToggleButton.setAttribute("aria-pressed", String(isPovCamera));
+    const toggleLabel = isPovCamera
+        ? "Aktifkan kamera normal"
+        : "Aktifkan kamera ikuti ayam";
+    cameraToggleButton.setAttribute("aria-label", toggleLabel);
+    cameraToggleButton.title = toggleLabel;
+    cameraHint.hidden = true;
+
+    // Audio: init (dipicu interaksi Play — lolos autoplay policy) + musik,
+    // dan node posisional masuk scene (posisi mesin/klakson 3D).
+    // try/catch: kegagalan audio tidak boleh menggagalkan start game.
+    try {
+        audioManager.init(cameraAudioListener);
+        audioManager.resume();
+        audioManager.startGameplayAudio();
+        scene.add(audioManager.engineNode);
+        scene.add(audioManager.hornNode);
+    } catch (error) {
+        console.warn("Audio init gagal (game tetap jalan tanpa audio):", error);
+    }
+    renderer.domElement.style.cursor = "grab";
+
+    updateCameraPosition();
+    updateBlobShadowPosition();
+}
+
+// Keyboard: Esc = Pause/Resume toggle saat bermain; Enter = konfirmasi
+// tombol utama overlay yang sedang tampil (menu awal / jeda / game over).
+window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+        event.preventDefault();
+        if (paused) {
+            resumeGame();
+            return;
+        }
+        if (gameStarted && gameOverMenu.hidden) {
+            pauseGame();
+        }
+        return;
+    }
+
+    if (event.key !== "Enter") {
+        return;
+    }
+
+    if (paused) {
+        event.preventDefault();
+        resumeGame();
+        return;
+    }
+    if (gameStarted) {
+        return; // sedang bermain — Enter tidak melakukan apa-apa
+    }
+    if (!gameOverMenu.hidden) {
+        event.preventDefault();
+        startNewGame(); // Enter = mulai ulang di layar game over
+        return;
+    }
+    if (!gameMenu.hidden) {
+        event.preventDefault();
+        startNewGame(); // Enter = mulai permainan di menu awal
+    }
+});
+
+// ===== Color grading: vignette overlay dari POST_CONFIG =====
+// Overlay CSS di atas canvas (pointer-events none) — 0 biaya GPU render,
+// tidak butuh EffectComposer/post-processing dependency.
+const vignetteElement = document.querySelector("#vignette");
+if (POST_CONFIG.vignette > 0) {
+    vignetteElement.style.setProperty(
+        "--vignette-strength",
+        String(POST_CONFIG.vignette)
+    );
+} else {
+    vignetteElement.hidden = true;
+}
 
 // ===== Loading screen =====
 // Overlay tampil sejak awal; progres dilacak LoadingManager (texture + GLTF).
@@ -644,20 +1234,59 @@ function enablePlayButton() {
     playButton.disabled = false;
 }
 
+// ===== Tutorial kamera singkat (papan petunjuk di pintu masuk) =====
+// Hint tampil saat game mulai, lalu hilang otomatis: setelah 5 detik
+// ATAU saat pemain memutar kamera (bukti sudah membaca & mencoba).
+// Status disimpan di memori (bukan localStorage — reset per reload).
+// Animasi fade out via class CSS (.camera-hint-fade-out).
+const CAMERA_HINT_DURATION = 5000; // ms
+const CAMERA_HINT_FADE_MS = 450;   // harus sinkron dengan transition CSS
+let cameraHintTimer = null;
+let cameraHintDismissed = false;
+
+function hideCameraHint() {
+    if (cameraHintDismissed) {
+        return;
+    }
+    cameraHintDismissed = true;
+
+    if (cameraHintTimer !== null) {
+        clearTimeout(cameraHintTimer);
+        cameraHintTimer = null;
+    }
+
+    // Fade out via class; elemen di-hidden setelah transisi selesai.
+    cameraHint.classList.add("camera-hint-fade-out");
+    setTimeout(() => {
+        cameraHint.hidden = true;
+    }, CAMERA_HINT_FADE_MS);
+}
+
+function scheduleCameraHint() {
+    if (cameraHintDismissed) {
+        return;
+    }
+    cameraHint.hidden = false;
+    cameraHintTimer = setTimeout(hideCameraHint, CAMERA_HINT_DURATION);
+}
+
+// Tombol mute di HUD: toggle master gain (musik & semua sfx ikut sunyi).
+hudMuteButton.addEventListener("click", () => {
+    try {
+        const muted = audioManager.toggleMute();
+        hudMuteButton.setAttribute("aria-pressed", String(muted));
+    } catch (error) {
+        console.warn("toggleMute gagal:", error);
+    }
+});
+
 // Mulai game hanya setelah semua texture selesai dimuat (atau fallback).
 playButton.disabled = true;
 
 playButton.addEventListener("click", () => {
-    gameStarted = true;
-    gameMenu.hidden = true;
-    cameraHint.hidden = false;
-    renderer.domElement.style.cursor = "grab";
-    isPovCamera = true;
-    cameraToggleButton.hidden = false;
-    cameraToggleButton.setAttribute("aria-pressed", "true");
-    cameraToggleButton.setAttribute("aria-label", "Aktifkan kamera normal");
-    cameraToggleButton.title = "Aktifkan kamera normal";
-    updateCameraPosition();
+    // Play = mulai permainan baru dengan state yang dibersihkan menyeluruh
+    // (peta, kendaraan, pohon, player, HUD) — lihat startNewGame().
+    startNewGame();
 });
 
 cameraToggleButton.addEventListener("click", () => {
@@ -670,7 +1299,29 @@ cameraToggleButton.addEventListener("click", () => {
 });
 
 restartButton.addEventListener("click", () => {
-    window.location.reload();
+    // Restart = reset state menyeluruh + langsung main baru (tanpa reload).
+    startNewGame();
+});
+
+pauseResumeButton.addEventListener("click", resumeGame);
+pauseRestartButton.addEventListener("click", startNewGame);
+pauseStartButton.addEventListener("click", () => {
+    // Menu Awal: hentikan timer, dunia dibekukan di belakang layar mulai.
+    paused = false;
+    stopHudTimer();
+    try {
+        audioManager.stopGameplayAudio();
+    } catch (error) {
+        console.warn("stopGameplayAudio gagal:", error);
+    }
+    gameStarted = false;
+    hideOverlay(pauseMenu);
+    showOverlay(gameMenu);
+    hudElement.hidden = true;
+    cameraToggleButton.hidden = true;
+    cameraHint.hidden = true;
+    renderer.domElement.style.cursor = "";
+    playButton.focus();
 });
 
 //USER
@@ -691,6 +1342,23 @@ function animate(frameTime){
         ? 0
         : Math.min((frameTime - previousFrameTime) / 1000, 0.05)
     previousFrameTime = frameTime
+    lastFrameDelta = delta
+
+    // PAUSED: dunia membeku (kendaraan, ayam, timer, tabrakan semua berhenti)
+    // tetapi render TETAP berjalan — layar jeda menampilkan dunia beku,
+    // dan kamera tetap bisa dinikmati berputar di belakang overlay.
+    if (paused) {
+        updateCameraPosition();
+
+        const pausedCamera = isPovCamera ? povCamera : camera;
+        for (const lod of lodObjects) {
+            lod.update(pausedCamera);
+        }
+        skyDome.position.copy(pausedCamera.position);
+        updateBlobShadowPosition();
+        renderer.render(scene, pausedCamera);
+        return;
+    }
 
     if (collisionAnimation) {
         collisionAnimation.elapsed = Math.min(
@@ -715,21 +1383,16 @@ function animate(frameTime){
 
         if (progress === 1) {
             player.position.z = collisionAnimation.tipHeight;
-            for (const effect of [
-                collisionAnimation.explosion.group,
-                collisionAnimation.hitEffect.group,
-            ]) {
-                scene.remove(effect);
-                effect.traverse((object) => {
-                    if (object.isMesh) {
-                        object.geometry.dispose();
-                        object.material.dispose();
-                    }
-                });
-            }
+            // Geometry & material efek dipakai bersama antar tabrakan
+            // (lihat explosionAssets) — cukup keluarkan dari scene,
+            // JANGAN di-dispose di sini.
+            scene.remove(collisionAnimation.explosion.group);
+            scene.remove(collisionAnimation.hitEffect.group);
             collisionAnimation = null;
             cameraToggleButton.hidden = true;
             cameraHint.hidden = true;
+            hudElement.hidden = true; // HUD disembunyikan di layar game over
+            stopHudTimer();
             gameOverMenu.hidden = false;
         }
     }
@@ -747,6 +1410,15 @@ function animate(frameTime){
         updateCameraPosition();
 
         if (progress === 1) {
+            // Panggil SEBELUM posisi ditimpa: skor jarak & bonus waktu butuh
+            // titik awal yang asli (bug skor lama: startRow dibaca setelah
+            // posisi sudah = target → selalu 0).
+            onPlayerMoveFinished(
+                playerMove.startX,
+                playerMove.startY,
+                playerMove.targetX,
+                playerMove.targetY
+            );
             player.position.set(playerMove.targetX, playerMove.targetY, 0);
             playerMove = null;
         }
@@ -768,7 +1440,22 @@ function animate(frameTime){
     }
 
     if (gameStarted) {
+        // ===== Update game inti (TIDAK boleh terganggu audio) =====
         checkVehicleCollision();
+        // Timer berkurang tiap frame saat game berjalan (ayam diam pun).
+        updateHudTimer(delta);
+    }
+
+    // ===== Update audio (terpisah & tahan-error: gagal = warn saja) =====
+    // Audio hanya MEMBACA posisi player/kendaraan — tidak pernah mengubah
+    // posisi, rotasi, scale, atau array vehicles.
+    if (gameStarted) {
+        try {
+            audioManager.updateEngine(player, vehicles);
+            triggerNearbyHorn();
+        } catch (error) {
+            console.warn("Audio update gagal (game tetap jalan):", error);
+        }
     }
 
     cameraYaw = THREE.MathUtils.damp(cameraYaw, targetCameraYaw, 16, delta);
@@ -781,6 +1468,8 @@ function animate(frameTime){
         lod.update(activeCamera);
     }
     skyDome.position.copy(activeCamera.position);
+    // Blob shadow ayam mengikuti posisi pemain setiap frame.
+    updateBlobShadowPosition();
     skyTime.value += delta;
     renderer.render(scene, activeCamera)
 }
@@ -794,11 +1483,58 @@ requestAnimationFrame(animate)
 //     }
 // });
 
+// ===== Latar tanah (panggung teater) =====
+// Ground diperluas + memudar ke warna langit di tepinya (gradient
+// vertex-color) sehingga tidak ada garis batas tanah yang terlihat:
+// - fog menutupi area jauh (fog far 1000 < radius ground);
+// - tepi ground berwarna sama dengan horizon langit → menyatu sempurna.
+const GROUND_SIZE = 8000;      // ±4000 unit dari pusat — jauh di balik fog far
+const GROUND_EDGE_COLOR = 0xc9e8f7; // sama dengan warna horizon sky dome
+
 const backgroundGround = new THREE.Mesh(
-    new THREE.PlaneGeometry(4000, 4000),
+    new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE),
     new THREE.MeshLambertMaterial({ color: 0xbaf455 })
 );
 
+// Gradient tepi: vertex colors dari hijau (tengah) ke warna langit (tepi).
+// LambertMaterial vertexColors mencampur dengan warna dasar per vertex.
+{
+    const geometry = backgroundGround.geometry;
+    const position = geometry.attributes.position;
+    const colors = new Float32Array(position.count * 3);
+
+    const grassColor = new THREE.Color(0xbaf455);
+    const edgeColor = new THREE.Color(GROUND_EDGE_COLOR);
+    const vertex = new THREE.Vector3();
+
+    // Persegi → radius fade = setengah sisi (fade penuh di tepi persegi).
+    const halfSize = GROUND_SIZE / 2;
+    const fadeStart = halfSize * 0.55; // fade mulai di 55% jarak ke tepi
+
+    for (let index = 0; index < position.count; index += 1) {
+        vertex.fromBufferAttribute(position, index);
+        const distance = Math.max(Math.abs(vertex.x), Math.abs(vertex.y));
+        const t = THREE.MathUtils.clamp(
+            (distance - fadeStart) / (halfSize - fadeStart),
+            0,
+            1
+        );
+        // Kurva halus (smoothstep) agar transisi tidak terlihat sebagai
+        // garis lurus.
+        const eased = t * t * (3 - 2 * t);
+        const color = grassColor.clone().lerp(edgeColor, eased);
+        colors[index * 3] = color.r;
+        colors[index * 3 + 1] = color.g;
+        colors[index * 3 + 2] = color.b;
+    }
+
+    geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    backgroundGround.material.vertexColors = true;
+    backgroundGround.material.needsUpdate = true;
+}
+
+// Ground statis jauh di latar — tidak perlu di-update, tapi frustum culling
+// tetap boleh bekerja (boundingSphere dihitung otomatis dari PlaneGeometry).
 backgroundGround.position.z = -3.1;
 backgroundGround.receiveShadow = true;
 scene.add(backgroundGround);

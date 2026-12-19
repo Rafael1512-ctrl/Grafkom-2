@@ -1,13 +1,15 @@
 import * as THREE from "three"
 import { tilesPerRow,tileSize } from "../constants"
-import { getGridBaris } from "./grid.js";
-import { getTexture } from "../assetLoader.js";
+import { getTexture, getAsphaltTexture } from "../assetLoader.js";
 
-const roadTexture = getTexture("/textures/road.jpg");
-roadTexture.repeat.set(tilesPerRow, 1);
+// Tekstur aspal procedural (512px canvas) — variasi warna halus tanpa grid.
+const asphaltTexture = getAsphaltTexture();
+// Repeat: sepanjang jalan aspal mengulang per 2 tile agar grain terlihat
+// dalam skala nyata; melintang 1× per lebar baris.
+asphaltTexture.repeat.set(tilesPerRow / 2, 1);
 
 // Material jalan dibuat SEKALI dan dipakai ulang untuk semua baris jalan.
-const roadMaterial = new THREE.MeshLambertMaterial({ map: roadTexture });
+const roadMaterial = new THREE.MeshLambertMaterial({ map: asphaltTexture });
 
 export function jalan(rowIndex){
     const road = new THREE.Group()
@@ -48,7 +50,6 @@ export function jalan(rowIndex){
     }
 
     road.add(markings)
-    road.add(getGridBaris(0xffffff));
 
     return road
 }

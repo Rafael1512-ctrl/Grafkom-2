@@ -1,10 +1,15 @@
 import * as THREE from "three";
 import { tilesPerRow, tileSize } from "../constants.js";
-import { getGridBaris } from "./grid.js";
+import { getGrassTexture } from "../assetLoader.js";
+
+// Tekstur rumput procedural (512px canvas) — dua nada hijau lembut tanpa grid.
+const grassTexture = getGrassTexture();
+// Repeat per 2 tile agar bercak rumput terlihat dalam skala nyata.
+grassTexture.repeat.set(tilesPerRow / 2, 1);
 
 // Geometri & material rumput dibuat SEKALI dan dipakai ulang semua baris.
 const grassGeometryCache = {};
-const grassMaterial = new THREE.MeshLambertMaterial({ color: 0xbaf455 });
+const grassMaterial = new THREE.MeshLambertMaterial({ map: grassTexture });
 
 function getGrassFoundationGeometry() {
     if (!grassGeometryCache.foundation) {
@@ -28,7 +33,6 @@ export function Rumput(rowIndex) {
     foundation.position.z = -1.5;
     foundation.receiveShadow = true;
     grass.add(foundation);
-    grass.add(getGridBaris(0x315529));
 
     return grass;
 }

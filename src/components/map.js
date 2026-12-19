@@ -2,8 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { createRoadWorldGeometries } from "./jalan.js";
 import { createGrassWorldGeometries } from "./rumput.js";
-import { getGridShared } from "./grid.js";
-import { getTexture } from "../assetLoader.js";
+import { getTexture, getAsphaltTexture, getGrassTexture } from "../assetLoader.js";
 import { tilesPerRow, tileSize } from "../constants.js";
 
 export const metadata = [
@@ -18,25 +17,24 @@ export const map = new THREE.Group();
 let mergedRoadFoundation = null;
 let mergedRoadDashes = null;
 let mergedGrass = null;
-let mergedGridWhite = null;
-let mergedGridDark = null;
 
 // Buffer geometri menunggu digabungkan, dikelompokkan per material.
 let pendingRoadFoundations = [];
 let pendingRoadDashes = [];
 let pendingGrass = [];
-let pendingGridWhite = [];
-let pendingGridDark = [];
 
-// Material gabungan (satu instansi per kelompok).
+// Material gabungan (satu instansi per kelompok) — memakai tekstur
+// procedural yang sama dengan baris langsung, agar tampilan konsisten.
 const roadTexture = getTexture("/textures/road.jpg");
-roadTexture.repeat.set(tilesPerRow, 1);
-const mergedRoadMaterial = new THREE.MeshLambertMaterial({ map: roadTexture });
-const mergedGrassMaterial = new THREE.MeshLambertMaterial({ color: 0xbaf455 });
+roadTexture.repeat.set(tilesPerRow / 2, 1);
+const asphaltTexture = getAsphaltTexture();
+asphaltTexture.repeat.set(tilesPerRow / 2, 1);
+const grassTexture = getGrassTexture();
+grassTexture.repeat.set(tilesPerRow / 2, 1);
+
+const mergedRoadMaterial = new THREE.MeshLambertMaterial({ map: asphaltTexture });
+const mergedGrassMaterial = new THREE.MeshLambertMaterial({ map: grassTexture });
 const mergedDashMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
-const gridShared = getGridShared();
-const mergedGridWhiteMaterial = gridShared.materialWhite;
-const mergedGridDarkMaterial = gridShared.materialDark;
 
 let nextRowIndex = 1;
 let segmentIndex = 0;
@@ -46,6 +44,22 @@ function randomInteger(minimum, maximum) {
 }
 
 export function initializeMap(startRowIndex = 1) {
+    // Reset PENUH state map: buang geometri gabungan lama (geometry milik
+    // map — material bersama TIDAK di-dispose), kosongkan buffer merge,
+    // lalu bersihkan group. Tanpa ini, restart menumpuk baris lama (tipe
+    // acak lama) dengan baris baru (tipe acak baru) di posisi coplanar →
+    // z-fighting membuat lajur jalan tampak hijau.
+    for (const oldMesh of [mergedRoadFoundation, mergedRoadDashes, mergedGrass]) {
+        if (oldMesh) {
+            oldMesh.geometry.dispose();
+        }
+    }
+    mergedRoadFoundation = null;
+    mergedRoadDashes = null;
+    mergedGrass = null;
+    pendingRoadFoundations = [];
+    pendingRoadDashes = [];
+    pendingGrass = [];
     map.clear();
     nextRowIndex = startRowIndex;
     segmentIndex = 0;
@@ -64,14 +78,8 @@ export function tambahBaris() {
             const [foundation, ...dashes] = createRoadWorldGeometries(rowIndex);
             pendingRoadFoundations.push(foundation);
             pendingRoadDashes.push(...dashes);
-            pendingGridWhite.push(
-                gridShared.geometry.clone().translate(0, rowIndex * tileSize, 0.08)
-            );
         } else {
             pendingGrass.push(...createGrassWorldGeometries(rowIndex));
-            pendingGridDark.push(
-                gridShared.geometry.clone().translate(0, rowIndex * tileSize, 0.08)
-            );
         }
 
         nextRowIndex += 1;
@@ -108,26 +116,6 @@ function rebuildMergedMeshes() {
         mergedGrass = rebuildMesh(mergedGrass, pendingGrass, mergedGrassMaterial);
         pendingGrass = [];
     }
-
-    if (pendingGridWhite.length > 0) {
-        mergedGridWhite = rebuildMesh(
-            mergedGridWhite,
-            pendingGridWhite,
-            mergedGridWhiteMaterial,
-            true
-        );
-        pendingGridWhite = [];
-    }
-
-    if (pendingGridDark.length > 0) {
-        mergedGridDark = rebuildMesh(
-            mergedGridDark,
-            pendingGridDark,
-            mergedGridDarkMaterial,
-            true
-        );
-        pendingGridDark = [];
-    }
 }
 
 function rebuildMesh(existingMesh, geometries, material, isLines = false) {
@@ -153,6 +141,12 @@ function rebuildMesh(existingMesh, geometries, material, isLines = false) {
     const mesh = isLines
         ? new THREE.LineSegments(merged, material)
         : new THREE.Mesh(merged, material);
+
+    // Tanah gabungan harus menerima bayangan kendaraan/pohon/ayam,
+    // dash & grid garis tidak perlu (dekorasi di atas permukaan).
+    if (!isLines) {
+        mesh.receiveShadow = true;
+    }
 
     map.add(mesh);
     return mesh;

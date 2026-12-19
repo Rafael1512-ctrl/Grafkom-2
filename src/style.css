@@ -2,6 +2,24 @@
     box-sizing: border-box;
 }
 
+/* ===== Vignette overlay (color grading ringan, 0 biaya GPU render) ===== */
+/* --vignette-strength di-set dari POST_CONFIG.vignette via JS (main.js). */
+.vignette {
+    position: fixed;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+    background: radial-gradient(
+        ellipse at center,
+        transparent 52%,
+        rgba(10, 18, 12, calc(var(--vignette-strength, 0.35) * 1)) 100%
+    );
+}
+
+.vignette[hidden] {
+    display: none;
+}
+
 /* ===== Loading screen ===== */
 .loading {
     position: fixed;
@@ -90,6 +108,115 @@ body > canvas {
     touch-action: none;
 }
 
+/* ===== HUD skor & level (kanan atas, di bawah tombol kamera) ===== */
+.hud {
+    position: fixed;
+    top: 102px;
+    right: 20px;
+    z-index: 2;
+    display: grid;
+    gap: 8px;
+    pointer-events: none;
+}
+
+.hud-item {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 14px;
+    min-width: 128px;
+    padding: 8px 14px;
+    border: 1px solid rgba(255, 255, 255, 0.75);
+    border-radius: 16px;
+    background: rgba(255, 254, 249, 0.92);
+    box-shadow: 0 4px 14px rgba(13, 24, 16, 0.14);
+}
+
+.hud[hidden] {
+    display: none;
+}
+
+.hud-label {
+    color: #678349;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+}
+
+/* Angka HUD (jarak/timer/best) — tabular agar tidak bergoyang. */
+.hud-score,
+.hud-timer,
+.hud-best {
+    color: #242a24;
+    font-size: 1rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+/* Tombol mute di HUD — satu-satunya elemen HUD yang interaktif. */
+.hud-mute-item {
+    justify-content: center;
+}
+
+.hud-mute {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    padding: 6px;
+    border: none;
+    border-radius: 12px;
+    background: #e8f0df;
+    color: #536d39;
+    pointer-events: auto;
+    cursor: pointer;
+    transition: background-color 150ms ease;
+}
+
+.hud-mute:hover {
+    background: #dfeacb;
+}
+
+.hud-mute:focus-visible {
+    outline: 3px solid #a6c87a;
+    outline-offset: 2px;
+}
+
+.hud-mute[aria-pressed="true"] {
+    background: #f3dedc;
+    color: #8f3a34;
+}
+
+.hud-mute-icon {
+    width: 20px;
+    height: 20px;
+}
+
+.hud-mute-icon-off {
+    display: none;
+}
+
+.hud-mute[aria-pressed="true"] .hud-mute-icon-on {
+    display: none;
+}
+
+.hud-mute[aria-pressed="true"] .hud-mute-icon-off {
+    display: block;
+}
+
+/* Timer waktu kritis (≤5 detik): merah + berkedip halus. */
+.hud-timer.hud-timer-critical {
+    color: #b51d2a;
+    animation: hud-timer-blink 1s steps(2, start) infinite;
+}
+
+@keyframes hud-timer-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+}
+
+/* ===== Hint tutorial kamera ===== */
 .camera-hint {
     position: fixed;
     right: 20px;
@@ -106,6 +233,15 @@ body > canvas {
     font-size: 0.8rem;
     text-align: center;
     pointer-events: none;
+    opacity: 1;
+    transition: opacity 450ms ease, transform 450ms ease;
+}
+
+/* Fade out tutorial: opacity + sedikit turun — muncul saat mulai, gone
+   setelah 5 detik atau interaksi pertama (lihat main.js). */
+.camera-hint-fade-out {
+    opacity: 0;
+    transform: translateY(8px);
 }
 
 .camera-hint[hidden] {
@@ -117,12 +253,16 @@ body > canvas {
     top: 20px;
     right: 20px;
     z-index: 2;
-    display: grid;
-    width: 48px;
-    height: 48px;
-    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    width: 56px;
+    height: 68px;
+    padding: 8px 6px;
     border: 1px solid rgba(255, 255, 255, 0.75);
-    border-radius: 50%;
+    border-radius: 28px;
     background: rgba(255, 254, 249, 0.92);
     box-shadow: 0 6px 20px rgba(13, 24, 16, 0.2);
     color: #242a24;
@@ -130,9 +270,47 @@ body > canvas {
     transition: background-color 150ms ease, transform 150ms ease;
 }
 
+/* Ikon ukuran tetap — tidak lagi mengisi seluruh tombol (dulu
+   width/height 100% membuat label terdorong keluar). */
 .camera-toggle svg {
-    width: 100%;
-    height: 100%;
+    flex: 0 0 auto;
+    width: 24px;
+    height: 24px;
+}
+
+/* Label kecil di bawah ikon — selalu terlihat agar fungsi jelas. */
+.camera-toggle-label {
+    flex: 0 0 auto;
+    color: #536d39;
+    font-size: 0.6rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    line-height: 1;
+    user-select: none;
+}
+
+/* Tooltip custom (hover/focus) — lebih konsisten lintas browser daripada
+   title bawaan; muncul di kiri tombol agar tidak menabrak tepi layar. */
+.camera-toggle-tooltip {
+    position: absolute;
+    top: 50%;
+    right: calc(100% + 10px);
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: rgba(28, 40, 31, 0.92);
+    color: #fffef9;
+    font-size: 0.72rem;
+    font-weight: 700;
+    white-space: nowrap;
+    transform: translateY(-50%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease;
+}
+
+.camera-toggle:hover .camera-toggle-tooltip,
+.camera-toggle:focus-visible .camera-toggle-tooltip {
+    opacity: 1;
 }
 
 .camera-toggle:hover {
@@ -430,6 +608,45 @@ body > canvas {
 .play-button:focus-visible {
     outline: 3px solid #a6c87a;
     outline-offset: 3px;
+}
+
+/* Tombol menu bertumpuk (Lanjutkan / Mulai Ulang / Menu Awal). */
+.menu-actions {
+    display: grid;
+    gap: 12px;
+    margin-top: 24px;
+}
+
+/* Varian sekunder untuk aksi yang bukan langkah utama. */
+.play-button-secondary {
+    background: #e8f0df;
+    color: #536d39;
+    box-shadow: none;
+    border: 1px solid #c9dab3;
+}
+
+.play-button-secondary:hover {
+    background: #dfeacb;
+    box-shadow: none;
+}
+
+/* Transisi fade untuk overlay menu (start/jeda/game over). */
+.overlay-fade-in {
+    animation: overlay-fade-in 250ms ease both;
+}
+
+.overlay-fade-out {
+    animation: overlay-fade-out 250ms ease both;
+}
+
+@keyframes overlay-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes overlay-fade-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
 }
 
 #restart-button {
