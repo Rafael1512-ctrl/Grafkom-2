@@ -9,14 +9,51 @@ const playableMaxTileIndex = 15;
 const playerMinX = playableMinTileIndex * tileSize;
 const playerMaxX = playableMaxTileIndex * tileSize;
 // Ukuran shadow map (menurunkan dari 2048 ke 1024 menghemat GPU ~4x texel)
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Kurangi ukuran shadow map dari 2048x2048 menjadi 1024x1024.
+// Langkah:
+// 1. Cari di main.js semua pemanggilan light.shadow.mapSize.set(...).
+// 2. Ganti ke 1024x1024. Simpan nilainya sebagai konstanta (misal SHADOW_MAP_SIZE) di file config.
+// 3. Sesuaikan light.shadow.camera (left, right, top, bottom, near, far) agar area bayangan tetap menutupi area bermain tanpa berlebihan.
+// 4. Pastikan bayangan ayam, pohon, dan kendaraan tetap muncul dan tidak terpotong.
+// Batasan: jangan ubah posisi light, warna, atau fitur lain.
+// Output: file yang diubah dan alasannya, kode perubahan, cara menguji (bandingkan kualitas bayangan dan FPS sebelum-sesudah), dan penjelasan step-by-step dengan analogi sederhana tentang kenapa ukuran shadow map memengaruhi performa.
 export const SHADOW_MAP_SIZE = 1024;
 // Setengah-lebar area dunia yang harus tertutup shadow camera.
 // Area bermain: X dari playerMinX (-22*30) sampai buildingTiles max (32*30),
 // Y dari rumput terjauh (-12*30) sampai baris terjauh yang dirender (~+600).
 export const SHADOW_CAMERA_EXTENT = 1000;
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Ganti pengecekan collision O(n) di checkVehicleCollision() (main.js) dengan grid-based spatial partitioning.
+// Langkah:
+// 1. Baca fungsi checkVehicleCollision() dan cara playerBounds serta vehicleBounds dibuat.
+// 2. Buat modul spatialGrid.js: bagi area jalan menjadi sel grid berukuran tetap, lalu masukkan setiap kendaraan ke sel berdasarkan posisinya.
+// 3. Saat pengecekan, hanya cek kendaraan di sel tempat player berada dan sel sekitarnya.
+// 4. Gunakan ukuran sel yang disimpan sebagai konstanta.
+// Batasan: hasil deteksi tabrakan harus sama. Jangan ubah logika game over.
+// Output: file yang dibuat/diubah, kode lengkap, penjelasan step-by-step (analogi: seperti membagi kota menjadi blok agar mudah mencari alamat), dan cara menguji (player tetap mati saat tertabrak di setiap lajur, dan cek jumlah pengecekan sebelum-sesudah).
 // Ukuran sel grid spatial partitioning untuk collision kendaraan (unit dunia).
 export const SPATIAL_GRID_CELL_SIZE = 60;
 
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Perhalus LOD pohon dan bangunan agar level jauh tetap menyerupai model GLTF aslinya, bukan proxy primitif.
+// Langkah:
+// 1. Periksa sumber geometry/material, skala, pivot, dan threshold pada tiap level LOD.
+// 2. Pertahankan model penuh dekat kamera; buat level jauh dari geometry asli dengan SimplifyModifier.
+// 3. Cache hasil simplifikasi dan gunakan material serta transform yang konsisten.
+// 4. Atur threshold dan hysteresis di LOD_CONFIG.
+// 5. Pastikan bangunan mengikuti pola yang sama dan gunakan geometry asli jika simplification gagal.
+// Batasan: jangan ubah jumlah/posisi pohon, kualitas dekat player, atau transparansi; pertahankan fitur lain.
+// Output: diagnosis, daftar file dan perubahan, penjelasan, serta pengujian transisi LOD dekat/jauh dan anti-flicker.
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Terapkan LOD sederhana untuk pohon dan objek jauh agar detail berkurang saat jarak ke kamera bertambah.
+// Langkah:
+// 1. Gunakan THREE.LOD untuk objek yang sudah ada (pohon, dan bangunan jika ada).
+// 2. Buat minimal dua level: detail tinggi di jarak dekat, detail rendah (atau geometry lebih sederhana) di jarak jauh.
+// 3. Simpan jarak threshold di config file.
+// 4. Pastikan LOD diupdate di game loop dengan lod.update(camera).
+// Batasan: jangan menurunkan kualitas objek di area dekat player.
+// Output: file yang diubah, kode lengkap, penjelasan step-by-step (analogi: seperti foto dengan resolusi tinggi saat dilihat dari dekat dan versi kecil saat dilihat dari jauh), dan cara menguji (jalankan kamera menjauh dan dekat, pastikan transisi tidak mencolok).
 // Jarak LOD (Level of Detail): di bawah jarak ini objek memakai model penuh,
 // di atasnya beralih ke proxy low-poly. (unit dunia, jarak ke kamera)
 // Konfigurasi LOD terpusat. Semua nilai dalam unit dunia (jarak ke kamera).
@@ -46,7 +83,8 @@ export const LOD_CONFIG = {
 //   berada di ±1120 unit; far 1000 membuatnya sudah penuh kabut sebelum
 //   terlihat terpotong.
 
-// AIGEN-Tugas: Tambahkan fog agar ujung jalan tidak terpotong tiba-tiba dan warnanya menyatu dengan langit.
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Tambahkan fog agar ujung jalan tidak terpotong tiba-tiba dan warnanya menyatu dengan langit.
 // Langkah:
 // 1. Cek apakah scene.fog sudah ada atau sedang dimatikan.
 // 2. Gunakan THREE.Fog (linear) atau THREE.FogExp2. Pilih yang paling sesuai dengan jarak pandang game.
@@ -64,6 +102,15 @@ export const FOG_CONFIG = {
     far: 1000,  // kabut penuh — sebelum ujung peta ter-render (~1120)
 };
 
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Warna scene terlalu jenuh dan merata. Atur tone mapping dan color grading ringan.
+// Langkah:
+// 1. Set renderer.toneMapping = THREE.ACESFilmicToneMapping dan renderer.toneMappingExposure (nilai awal 1.0, sesuaikan).
+// 2. Pastikan renderer.outputColorSpace = SRGBColorSpace.
+// 3. Tambahkan post-processing ringan (vignette dan sedikit kontras) jika proyek sudah memakai EffectComposer. Jika belum, jelaskan dulu apakah perlu menambahkan dependency baru.
+// 4. Simpan nilai exposure dan vignette di config.
+// Batasan: jangan ganti library besar tanpa alasan. Jika memasang post-processing, jelaskan dampaknya ke FPS.
+// Output: file yang diubah, kode lengkap, cara menguji (bandingkan screenshot sebelum dan sesudah), dan penjelasan dengan analogi filter foto di kamera HP.
 // Color grading & post-processing ringan.
 // - exposure: kecerahan global (1.0 = netral; naikkan jika hasil terlalu gelap
 //   setelah ACES, turunkan jika pucat).

@@ -15,6 +15,15 @@ import { maxTileIndex, minTileIndex, tileSize, SHADOW_MAP_SIZE, SHADOW_CAMERA_EX
 const scene = new THREE.Scene()
 scene.background = new THREE.Color(0x9bd5f3);
 
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Tambahkan fog agar ujung jalan tidak terpotong tiba-tiba dan warnanya menyatu dengan langit.
+// Langkah:
+// 1. Cek apakah scene.fog sudah ada atau sedang dimatikan.
+// 2. Gunakan THREE.Fog (linear) atau THREE.FogExp2. Pilih yang paling sesuai dengan jarak pandang game.
+// 3. Samakan warna fog dengan warna horizon skybox.
+// 4. Simpan warna, near, dan far di config file (FOG_CONFIG).
+// Batasan: jangan ubah skybox atau warna lighting. Pastikan fog tidak menghilangkan ayam di area dekat.
+// Output: file yang diubah, kode lengkap, cara menguji (ujung jalan menyatu dengan langit, ayam tetap jelas), dan penjelasan dengan analogi kabut pagi.
 // Kabut linear: ujung peta yang ter-render (terpotong) berubah bertahap
 // menjadi warna horizon langit, sehingga potongan tak terlihat.
 // near/far/warna dari FOG_CONFIG (constants.js).
@@ -84,6 +93,14 @@ const skyDome = new THREE.Mesh(
         `,
     })
 );
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Aktifkan kembali frustum culling pada sky dome yang sebelumnya dimatikan di main.js.
+// Langkah:
+// 1. Cek kenapa culling dimatikan; periksa ukuran geometry dan posisi pusatnya terhadap kamera.
+// 2. Jika perlu, perbaiki bounding sphere atau posisikan sky dome mengikuti kamera.
+// 3. Ubah frustumCulled menjadi true dan pastikan sky dome tidak hilang saat kamera bergerak atau berputar.
+// Batasan: jangan ubah tampilan sky dome.
+// Output: file yang diubah, kode perubahan, alasan culling sebelumnya dimatikan, dan cara menguji dengan memutar kamera ke segala arah.
 // Aman untuk culling: dome mengikuti posisi kamera setiap frame (lihat animate()),
 // sehingga bounding sphere (radius 850) selalu berpusat di kamera dan tidak
 // akan pernah keluar dari frustum secara keliru.
@@ -122,12 +139,30 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 //   sehingga warna tidak terlihat jenuh/flat.
 // - outputColorSpace SRGB wajib agar hasil akhir dikonversi benar ke layar.
 // - Exposure dari config agar mudah disesuaikan.
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Warna scene terlalu jenuh dan merata. Atur tone mapping dan color grading ringan.
+// Langkah:
+// 1. Set renderer.toneMapping = THREE.ACESFilmicToneMapping dan renderer.toneMappingExposure (nilai awal 1.0, sesuaikan).
+// 2. Pastikan renderer.outputColorSpace = SRGBColorSpace.
+// 3. Tambahkan post-processing ringan (vignette dan sedikit kontras) jika proyek sudah memakai EffectComposer. Jika belum, jelaskan dulu apakah perlu menambahkan dependency baru.
+// 4. Simpan nilai exposure dan vignette di config.
+// Batasan: jangan ganti library besar tanpa alasan. Jika memasang post-processing, jelaskan dampaknya ke FPS.
+// Output: file yang diubah, kode lengkap, cara menguji (bandingkan screenshot sebelum dan sesudah), dan penjelasan dengan analogi filter foto di kamera HP.
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = POST_CONFIG.exposure;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 scene.add(new THREE.AmbientLight(0xffffff, 0.6));
 
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Kurangi ukuran shadow map dari 2048x2048 menjadi 1024x1024.
+// Langkah:
+// 1. Cari di main.js semua pemanggilan light.shadow.mapSize.set(...).
+// 2. Ganti ke 1024x1024. Simpan nilainya sebagai konstanta (misal SHADOW_MAP_SIZE) di file config.
+// 3. Sesuaikan light.shadow.camera (left, right, top, bottom, near, far) agar area bayangan tetap menutupi area bermain tanpa berlebihan.
+// 4. Pastikan bayangan ayam, pohon, dan kendaraan tetap muncul dan tidak terpotong.
+// Batasan: jangan ubah posisi light, warna, atau fitur lain.
+// Output: file yang diubah dan alasannya, kode perubahan, cara menguji (bandingkan kualitas bayangan dan FPS sebelum-sesudah), dan penjelasan step-by-step dengan analogi sederhana tentang kenapa ukuran shadow map memengaruhi performa.
 const light = new THREE.DirectionalLight(0xffffff, 1.5);
 light.position.set(100, -100, 200);
 light.castShadow = true;
@@ -157,6 +192,15 @@ const roadRowIndex = playerStartRow + 1;
 // bonus waktu per lajur jalan yang dilalui ayam.
 const knownRoadRows = new Set();
 // Field pohon terinstansi: satu InstancedMesh per bagian model pohon.
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Ganti pembuatan pohon satu per satu (promise per pohon) dengan THREE.InstancedMesh.
+// Langkah:
+// 1. Cari loader pohon dan cara setiap pohon dibuat dan diposisikan.
+// 2. Load model pohon sekali, lalu buat InstancedMesh dengan jumlah instance sesuai kebutuhan.
+// 3. Atur posisi, rotasi, dan skala tiap instance dengan setMatrixAt() dan instanceMatrix.needsUpdate = true.
+// 4. Jika pohon punya beberapa mesh atau material, buat InstancedMesh untuk tiap bagian.
+// Batasan: pohon yang ditabrak atau di-fade (fitur transparansi) harus tetap bisa dikontrol. Jika perlu, tandai instance yang terhalang atau pisahkan pohon yang perlu transparansi dari yang statis, dan jelaskan keputusanmu.
+// Output: file yang diubah, kode lengkap, penjelasan step-by-step (analogi: seperti mencetak satu stempel yang sama berkali-kali, bukan menggambar ulang setiap kali), dan cara menguji (jumlah draw calls turun, posisi pohon sama seperti sebelumnya).
 scene.add(initTreeField());
 scene.add(Rumput(-2));
 scene.add(Rumput(-1));
@@ -303,6 +347,15 @@ function placeVehicleX(count, rowIndex, rng) {
     return positions;
 }
 
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Terapkan object pooling untuk kendaraan agar tidak dibuat dan dihapus terus-menerus.
+// Langkah:
+// 1. Cari di main.js bagian pembuatan dan penghapusan kendaraan (vehicles).
+// 2. Buat modul vehiclePool.js dengan fungsi acquireVehicle(), releaseVehicle(vehicle), dan prewarm(n).
+// 3. Saat kendaraan keluar layar, kembalikan ke pool (visible = false, reset posisi dan kecepatan), jangan dihapus dari scene.
+// 4. Saat butuh kendaraan baru, ambil dari pool dulu. Buat baru hanya jika pool kosong.
+// Batasan: perilaku gerak dan spawn kendaraan harus sama seperti sebelumnya.
+// Output: file yang dibuat/diubah, kode lengkap, penjelasan step-by-step (analogi yang paling jelas), dan cara menguji (tidak ada lonjakan memori di Memory panel, gerak kendaraan normal).
 function spawn_vehicles(rowIndices) {
     for (const rowIndex of rowIndices) {
         const count = getVehicleCountFor(rowIndex);
@@ -624,6 +677,24 @@ function updateChickenHitEffect(effect, progress) {
     }
 }
 
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Ganti pengecekan collision O(n) di checkVehicleCollision() (main.js) dengan grid-based spatial partitioning.
+// Langkah:
+// 1. Baca fungsi checkVehicleCollision() dan cara playerBounds serta vehicleBounds dibuat.
+// 2. Buat modul spatialGrid.js: bagi area jalan menjadi sel grid berukuran tetap, lalu masukkan setiap kendaraan ke sel berdasarkan posisinya.
+// 3. Saat pengecekan, hanya cek kendaraan di sel tempat player berada dan sel sekitarnya.
+// 4. Gunakan ukuran sel yang disimpan sebagai konstanta.
+// Batasan: hasil deteksi tabrakan harus sama. Jangan ubah logika game over.
+// Output: file yang dibuat/diubah, kode lengkap, penjelasan step-by-step (analogi: seperti membagi kota menjadi blok agar mudah mencari alamat), dan cara menguji (player tetap mati saat tertabrak di setiap lajur, dan cek jumlah pengecekan sebelum-sesudah).
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Collision check berjalan setiap frame untuk semua kendaraan dengan setFromObject(). Kurangi biayanya.
+// Langkah:
+// 1. Cari checkVehicleCollision() dan semua pemanggilan setFromObject().
+// 2. Ganti setFromObject() dengan Box3 yang dihitung sekali per kendaraan, lalu diupdate dengan posisi saja.
+// 3. Hanya cek kendaraan yang berada di lajur dekat player (filter berdasarkan posisi Z atau X).
+// 4. Hindari alokasi Box3 baru di setiap frame (buat sekali di awal).
+// Batasan: hasil deteksi tabrakan harus sama. Jangan ubah logika game over.
+// Output: file yang diubah, kode lengkap, cara menguji (tabrakan tetap terdeteksi di semua lajur, FPS membaik), dan penjelasan dengan analogi memeriksa tiket hanya untuk penumpang di gerbong yang sama.
 function checkVehicleCollision() {
     // Bounding player: dihitung SEKALI secara lazy (setelah model termuat),
     // disimpan relatif terhadap posisi, lalu tiap frame cukup di-translate
@@ -1176,6 +1247,15 @@ if (POST_CONFIG.vignette > 0) {
 
 // ===== Loading screen =====
 // Overlay tampil sejak awal; progres dilacak LoadingManager (texture + GLTF).
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Tambahkan loading screen yang tampil saat asset (texture, model GLTF, dan pohon) sedang dimuat.
+// Langkah:
+// 1. Buat elemen HTML overlay sederhana (misal div#loading) dengan teks dan progress bar, lalu styling dengan class CSS.
+// 2. Gunakan THREE.LoadingManager untuk melacak progres semua loader.
+// 3. Update progress bar sesuai onProgress.
+// 4. Sembunyikan overlay dan mulai game saat onLoad dipanggil. Tangani onError dengan pesan yang jelas.
+// Batasan: gunakan class CSS (bukan inline style) agar mudah dirawat. Desain sederhana tapi rapi dan seimbang.
+// Output: file yang dibuat/diubah (HTML, CSS, JS), kode lengkap, penjelasan step-by-step, dan cara menguji (throttle jaringan di DevTools agar loading screen terlihat, dan pastikan game mulai setelah semua asset siap).
 const loadingOverlay = document.querySelector("#loading");
 const loadingBarFill = document.querySelector("#loading-bar-fill");
 const loadingBar = loadingOverlay.querySelector(".loading-bar");
@@ -1220,6 +1300,15 @@ loadingManager.onError = (url) => {
     );
 };
 
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Ganti loading texture yang langsung dipanggil (misal di jalan.js: new THREE.TextureLoader().load("/textures/road.jpg")) dengan sistem preloading terpusat.
+// Langkah:
+// 1. Cari semua pemanggilan TextureLoader di project.
+// 2. Buat modul asset loader (misal assetLoader.js) yang memuat semua texture di awal lewat Promise.all dan menyimpannya di cache (Map).
+// 3. Ubah jalan.js, rumput.js, dan file lain agar mengambil texture dari cache, bukan memuat ulang.
+// 4. Mulai game setelah semua texture siap.
+// Batasan: path texture tetap sama. Jangan ubah tampilan.
+// Output: daftar file yang dibuat/diubah, kode lengkap modul loader, penjelasan step-by-step (analogi: seperti menyiapkan bahan masakan sebelum mulai memasak), dan cara menguji (tidak ada error 404, game mulai setelah texture siap).
 // Preload texture juga (menggunakan manager yang sama).
 preloadTextures().then(() => {
     // Jika semua asset GLTF sudah selesai lebih dulu, manager.onLoad
@@ -1336,6 +1425,24 @@ window.addEventListener("resize",function(){
 })
 
 //USER
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Ukur dulu bagian mana yang paling berat, lalu optimasi hanya bagian itu.
+// Langkah:
+// 1. Tambahkan pengukuran sederhana (performance.now() atau stats.js) untuk bagian game loop: update posisi, collision, render, dan loader.
+// 2. Cari fungsi yang menghabiskan waktu paling banyak (jelaskan cara membacanya di Performance panel Chrome).
+// 3. Usulkan 2 sampai 3 optimasi paling berdampak berdasarkan data, lalu terapkan satu per satu.
+// 4. Hindari alokasi objek baru di dalam game loop (misal new THREE.Vector3() per frame). Gunakan objek yang sudah dibuat ulang.
+// Batasan: jangan optimasi tanpa data. Jika perbedaannya kecil, sebutkan dan jangan ubah kodenya.
+// Output: hasil pengukuran sebelum (tabel sederhana), optimasi yang diterapkan dengan alasannya, hasil sesudah, penjelasan step-by-step (analogi: seperti mencari macet di jalan dengan melihat peta dulu sebelum mengubah rute), dan cara menguji ulang.
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Ada geometry atau material yang dibuat di dalam loop atau fungsi yang dipanggil setiap frame. Pindahkan ke luar loop.
+// Langkah:
+// 1. Cari new THREE.BoxGeometry, PlaneGeometry, MeshLambertMaterial, dan sejenisnya di dalam animate() atau fungsi yang dipanggil per frame.
+// 2. Pindahkan ke cache yang dibuat sekali.
+// 3. Pastikan dispose() dipanggil hanya saat objek benar-benar dihapus.
+// 4. Cek renderer.info.memory sebelum dan sesudah.
+// Batasan: tampilan harus sama. Jangan mengubah urutan atau posisi objek.
+// Output: daftar temuan (file dan baris), kode perubahan, cara menguji (renderer.info.memory stabil setelah 1 menit bermain), dan penjelasan dengan analogi cetakan kue yang dipakai ulang.
 function animate(frameTime){
     requestAnimationFrame(animate)
     const delta = previousFrameTime === 0
@@ -1464,6 +1571,15 @@ function animate(frameTime){
     const activeCamera = isPovCamera ? povCamera : camera;
     // Update LOD bangunan background berdasarkan jarak ke kamera aktif
     // (pohon sudah memakai InstancedMesh, bukan LOD per objek).
+    // AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+    // Tugas: Terapkan LOD sederhana untuk pohon dan objek jauh agar detail berkurang saat jarak ke kamera bertambah.
+    // Langkah:
+    // 1. Gunakan THREE.LOD untuk objek yang sudah ada (pohon, dan bangunan jika ada).
+    // 2. Buat minimal dua level: detail tinggi di jarak dekat, detail rendah (atau geometry lebih sederhana) di jarak jauh.
+    // 3. Simpan jarak threshold di config file.
+    // 4. Pastikan LOD diupdate di game loop dengan lod.update(camera).
+    // Batasan: jangan menurunkan kualitas objek di area dekat player.
+    // Output: file yang diubah, kode lengkap, penjelasan step-by-step (analogi: seperti foto dengan resolusi tinggi saat dilihat dari dekat dan versi kecil saat dilihat dari jauh), dan cara menguji (jalankan kamera menjauh dan dekat, pastikan transisi tidak mencolok).
     for (const lod of lodObjects) {
         lod.update(activeCamera);
     }
@@ -1488,6 +1604,14 @@ requestAnimationFrame(animate)
 // vertex-color) sehingga tidak ada garis batas tanah yang terlihat:
 // - fog menutupi area jauh (fog far 1000 < radius ground);
 // - tepi ground berwarna sama dengan horizon langit → menyatu sempurna.
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Tepi peta terlihat jelas karena tanah berakhir. Tutup dengan fog, pagar, atau background ground yang lebih luas.
+// Langkah:
+// 1. Cek ukuran ground (misal plane 4000x4000) dan batas peta yang sebenarnya.
+// 2. Pilih salah satu: perluas ground dengan fog menutup tepi, atau tambahkan pagar/pembatas visual di tepi.
+// 3. Pastikan background ground tidak menyebabkan masalah frustum culling.
+// Batasan: jangan ubah batas gameplay (player tetap tidak bisa keluar jalur).
+// Output: file yang diubah, kode lengkap, cara menguji (kamera diputar ke tepi peta, tidak ada tepi yang terlihat), dan penjelasan dengan analogi panggung teater yang diberi latar.
 const GROUND_SIZE = 8000;      // ±4000 unit dari pusat — jauh di balik fog far
 const GROUND_EDGE_COLOR = 0xc9e8f7; // sama dengan warna horizon sky dome
 

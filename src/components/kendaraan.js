@@ -2,6 +2,15 @@ import * as THREE from "three";
 import { GLTFLoader} from "three/examples/jsm/Addons.js";
 import { loadingManager } from "../assetLoader.js";
 
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Tambahkan loading screen yang tampil saat asset (texture, model GLTF, dan pohon) sedang dimuat.
+// Langkah:
+// 1. Buat elemen HTML overlay sederhana (misal div#loading) dengan teks dan progress bar, lalu styling dengan class CSS.
+// 2. Gunakan THREE.LoadingManager untuk melacak progres semua loader.
+// 3. Update progress bar sesuai onProgress.
+// 4. Sembunyikan overlay dan mulai game saat onLoad dipanggil. Tangani onError dengan pesan yang jelas.
+// Batasan: gunakan class CSS (bukan inline style) agar mudah dirawat. Desain sederhana tapi rapi dan seimbang.
+// Output: file yang dibuat/diubah (HTML, CSS, JS), kode lengkap, penjelasan step-by-step, dan cara menguji (throttle jaringan di DevTools agar loading screen terlihat, dan pastikan game mulai setelah semua asset siap).
 const loader = new GLTFLoader(loadingManager)
 const modelCache = new Map()
 

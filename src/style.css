@@ -2,6 +2,15 @@
     box-sizing: border-box;
 }
 
+/* AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+Tugas: Warna scene terlalu jenuh dan merata. Atur tone mapping dan color grading ringan.
+Langkah:
+1. Set renderer.toneMapping = THREE.ACESFilmicToneMapping dan renderer.toneMappingExposure (nilai awal 1.0, sesuaikan).
+2. Pastikan renderer.outputColorSpace = SRGBColorSpace.
+3. Tambahkan post-processing ringan (vignette dan sedikit kontras) jika proyek sudah memakai EffectComposer. Jika belum, jelaskan dulu apakah perlu menambahkan dependency baru.
+4. Simpan nilai exposure dan vignette di config.
+Batasan: jangan ganti library besar tanpa alasan. Jika memasang post-processing, jelaskan dampaknya ke FPS.
+Output: file yang diubah, kode lengkap, cara menguji (bandingkan screenshot sebelum dan sesudah), dan penjelasan dengan analogi filter foto di kamera HP. */
 /* ===== Vignette overlay (color grading ringan, 0 biaya GPU render) ===== */
 /* --vignette-strength di-set dari POST_CONFIG.vignette via JS (main.js). */
 .vignette {
@@ -20,6 +29,15 @@
     display: none;
 }
 
+/* AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+Tugas: Tambahkan loading screen yang tampil saat asset (texture, model GLTF, dan pohon) sedang dimuat.
+Langkah:
+1. Buat elemen HTML overlay sederhana (misal div#loading) dengan teks dan progress bar, lalu styling dengan class CSS.
+2. Gunakan THREE.LoadingManager untuk melacak progres semua loader.
+3. Update progress bar sesuai onProgress.
+4. Sembunyikan overlay dan mulai game saat onLoad dipanggil. Tangani onError dengan pesan yang jelas.
+Batasan: gunakan class CSS (bukan inline style) agar mudah dirawat. Desain sederhana tapi rapi dan seimbang.
+Output: file yang dibuat/diubah (HTML, CSS, JS), kode lengkap, penjelasan step-by-step, dan cara menguji (throttle jaringan di DevTools agar loading screen terlihat, dan pastikan game mulai setelah semua asset siap). */
 /* ===== Loading screen ===== */
 .loading {
     position: fixed;

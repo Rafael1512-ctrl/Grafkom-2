@@ -4,6 +4,24 @@ import * as THREE from "three";
 // agar loading screen bisa menampilkan progres terpusat.
 export const loadingManager = new THREE.LoadingManager();
 
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Tambahkan loading screen yang tampil saat asset (texture, model GLTF, dan pohon) sedang dimuat.
+// Langkah:
+// 1. Buat elemen HTML overlay sederhana (misal div#loading) dengan teks dan progress bar, lalu styling dengan class CSS.
+// 2. Gunakan THREE.LoadingManager untuk melacak progres semua loader.
+// 3. Update progress bar sesuai onProgress.
+// 4. Sembunyikan overlay dan mulai game saat onLoad dipanggil. Tangani onError dengan pesan yang jelas.
+// Batasan: gunakan class CSS (bukan inline style) agar mudah dirawat. Desain sederhana tapi rapi dan seimbang.
+// Output: file yang dibuat/diubah (HTML, CSS, JS), kode lengkap, penjelasan step-by-step, dan cara menguji (throttle jaringan di DevTools agar loading screen terlihat, dan pastikan game mulai setelah semua asset siap).
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Ganti loading texture yang langsung dipanggil (misal di jalan.js: new THREE.TextureLoader().load("/textures/road.jpg")) dengan sistem preloading terpusat.
+// Langkah:
+// 1. Cari semua pemanggilan TextureLoader di project.
+// 2. Buat modul asset loader (misal assetLoader.js) yang memuat semua texture di awal lewat Promise.all dan menyimpannya di cache (Map).
+// 3. Ubah jalan.js, rumput.js, dan file lain agar mengambil texture dari cache, bukan memuat ulang.
+// 4. Mulai game setelah semua texture siap.
+// Batasan: path texture tetap sama. Jangan ubah tampilan.
+// Output: daftar file yang dibuat/diubah, kode lengkap modul loader, penjelasan step-by-step (analogi: seperti menyiapkan bahan masakan sebelum mulai memasak), dan cara menguji (tidak ada error 404, game mulai setelah texture siap).
 // Daftar texture yang di-preload sebelum game dimulai.
 // Path tetap sama seperti pemanggilan lama.
 const TEXTURE_URLS = ["/textures/road.jpg"];
@@ -31,6 +49,16 @@ function configureTexture(texture) {
     return texture;
 }
 
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Jalan dan rumput saat ini warnanya polos dan ada grid. Ganti dengan tekstur yang memberi variasi warna tanpa grid.
+// Langkah:
+// 1. Cari sumber grid di scene (GridHelper atau tekstur grid) dan hapus jika bukan bagian desain.
+// 2. Untuk jalan: gunakan tekstur aspal (atau buat noise procedural via CanvasTexture) dengan sedikit variasi warna.
+// 3. Untuk rumput: gunakan tekstur dengan variasi warna hijau yang lembut.
+// 4. Atur texture.wrapS dan wrapT = RepeatWrapping, texture.repeat sesuai ukuran tile, dan colorSpace = SRGBColorSpace.
+// 5. Tambahkan garis putih jalan sebagai bagian tekstur atau mesh terpisah yang rapi.
+// Batasan: jangan ubah lebar jalan atau posisi lajur. Tekstur harus tetap ringan (ukuran maksimal 1024 px).
+// Output: file yang diubah, kode lengkap, cara menguji (tidak ada grid di rumput, jalan terlihat seperti aspal), dan penjelasan dengan analogi tekstur kain.
 // ===== Tekstur procedural (CanvasTexture) =====
 // Aspal & rumput dibuat di canvas 512x512 (di bawah batas 1024 px) dengan
 // noise halus — variasi warna lembut tanpa grid, murah di GPU, dan

@@ -12,6 +12,15 @@ export const metadata = [
 
 export const map = new THREE.Group();
 
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Gabungkan geometry baris jalan dan rumput yang statis (tidak bergerak) menjadi lebih sedikit mesh untuk mengurangi draw calls.
+// Langkah:
+// 1. Identifikasi objek yang tidak pernah berubah posisi atau bentuknya setelah dibuat.
+// 2. Gunakan BufferGeometryUtils.mergeGeometries (dari three/addons/utils/BufferGeometryUtils.js) untuk menggabungkan tile per baris yang memakai material yang sama.
+// 3. Kelompokkan berdasarkan material. Jangan gabungkan objek yang punya material berbeda.
+// 4. Pastikan objek yang perlu dideteksi tabrakan atau diinteraksikan tetap bisa diakses.
+// Batasan: jangan gabungkan objek yang bergerak (kendaraan, ayam, pohon yang bisa berubah).
+// Output: file yang diubah, kode lengkap, penjelasan step-by-step (analogi: seperti menyatukan beberapa kotak kardus kecil menjadi satu kotak besar agar lebih cepat diangkut), dan cara menguji (jumlah draw calls di renderer.info.render.calls sebelum-sesudah, tampilan sama).
 // Mesh gabungan (satu per material) untuk mengurangi draw calls.
 // Masing-masing mesh menampung geometri semua baris yang pernah dibuat.
 let mergedRoadFoundation = null;
@@ -25,6 +34,25 @@ let pendingGrass = [];
 
 // Material gabungan (satu instansi per kelompok) — memakai tekstur
 // procedural yang sama dengan baris langsung, agar tampilan konsisten.
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Jalan dan rumput saat ini warnanya polos dan ada grid. Ganti dengan tekstur yang memberi variasi warna tanpa grid.
+// Langkah:
+// 1. Cari sumber grid di scene (GridHelper atau tekstur grid) dan hapus jika bukan bagian desain.
+// 2. Untuk jalan: gunakan tekstur aspal (atau buat noise procedural via CanvasTexture) dengan sedikit variasi warna.
+// 3. Untuk rumput: gunakan tekstur dengan variasi warna hijau yang lembut.
+// 4. Atur texture.wrapS dan wrapT = RepeatWrapping, texture.repeat sesuai ukuran tile, dan colorSpace = SRGBColorSpace.
+// 5. Tambahkan garis putih jalan sebagai bagian tekstur atau mesh terpisah yang rapi.
+// Batasan: jangan ubah lebar jalan atau posisi lajur. Tekstur harus tetap ringan (ukuran maksimal 1024 px).
+// Output: file yang diubah, kode lengkap, cara menguji (tidak ada grid di rumput, jalan terlihat seperti aspal), dan penjelasan dengan analogi tekstur kain.
+// AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+// Tugas: Ganti loading texture yang langsung dipanggil (misal di jalan.js: new THREE.TextureLoader().load("/textures/road.jpg")) dengan sistem preloading terpusat.
+// Langkah:
+// 1. Cari semua pemanggilan TextureLoader di project.
+// 2. Buat modul asset loader (misal assetLoader.js) yang memuat semua texture di awal lewat Promise.all dan menyimpannya di cache (Map).
+// 3. Ubah jalan.js, rumput.js, dan file lain agar mengambil texture dari cache, bukan memuat ulang.
+// 4. Mulai game setelah semua texture siap.
+// Batasan: path texture tetap sama. Jangan ubah tampilan.
+// Output: daftar file yang dibuat/diubah, kode lengkap modul loader, penjelasan step-by-step (analogi: seperti menyiapkan bahan masakan sebelum mulai memasak), dan cara menguji (tidak ada error 404, game mulai setelah texture siap).
 const roadTexture = getTexture("/textures/road.jpg");
 roadTexture.repeat.set(tilesPerRow / 2, 1);
 const asphaltTexture = getAsphaltTexture();
