@@ -4,11 +4,29 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Penyeberangan Ayam</title>
-  <script type="module" crossorigin src="/assets/index-FiFwaPMP.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-C18h2o2B.css">
+  <script type="module" crossorigin src="/assets/index-C3BaJFC3.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-Co0CAtwB.css">
 </head>
 <body>
+    <!-- AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+    Tugas: Warna scene terlalu jenuh dan merata. Atur tone mapping dan color grading ringan.
+    Langkah:
+    1. Set renderer.toneMapping = THREE.ACESFilmicToneMapping dan renderer.toneMappingExposure (nilai awal 1.0, sesuaikan).
+    2. Pastikan renderer.outputColorSpace = SRGBColorSpace.
+    3. Tambahkan post-processing ringan (vignette dan sedikit kontras) jika proyek sudah memakai EffectComposer. Jika belum, jelaskan dulu apakah perlu menambahkan dependency baru.
+    4. Simpan nilai exposure dan vignette di config.
+    Batasan: jangan ganti library besar tanpa alasan. Jika memasang post-processing, jelaskan dampaknya ke FPS.
+    Output: file yang diubah, kode lengkap, cara menguji (bandingkan screenshot sebelum dan sesudah), dan penjelasan dengan analogi filter foto di kamera HP. -->
     <div class="vignette" id="vignette" aria-hidden="true"></div>
+    <!-- AI-GEN - Project: Wild Cross (Three.js) di https://github.com/Rafael1512-ctrl/Grafkom-2/tree/main
+    Tugas: Tambahkan loading screen yang tampil saat asset (texture, model GLTF, dan pohon) sedang dimuat.
+    Langkah:
+    1. Buat elemen HTML overlay sederhana (misal div#loading) dengan teks dan progress bar, lalu styling dengan class CSS.
+    2. Gunakan THREE.LoadingManager untuk melacak progres semua loader.
+    3. Update progress bar sesuai onProgress.
+    4. Sembunyikan overlay dan mulai game saat onLoad dipanggil. Tangani onError dengan pesan yang jelas.
+    Batasan: gunakan class CSS (bukan inline style) agar mudah dirawat. Desain sederhana tapi rapi dan seimbang.
+    Output: file yang dibuat/diubah (HTML, CSS, JS), kode lengkap, penjelasan step-by-step, dan cara menguji (throttle jaringan di DevTools agar loading screen terlihat, dan pastikan game mulai setelah semua asset siap). -->
     <div class="loading" id="loading">
         <section class="loading-panel">
             <p class="loading-eyebrow">MEMUAT DUNIA</p>
@@ -46,6 +64,40 @@
                     </span>
                     <span class="character-check" aria-hidden="true">✓</span>
                 </label>
+            </fieldset>
+
+            <fieldset class="difficulty-picker">
+                <legend>Pilih Mode</legend>
+                <div class="difficulty-grid">
+                    <label class="difficulty-option">
+                        <input type="radio" name="difficulty" value="easy">
+                        <span class="difficulty-pill">
+                            <strong>Easy</strong>
+                            <span>Santai</span>
+                        </span>
+                    </label>
+                    <label class="difficulty-option">
+                        <input type="radio" name="difficulty" value="normal" checked>
+                        <span class="difficulty-pill">
+                            <strong>Normal</strong>
+                            <span>Standar</span>
+                        </span>
+                    </label>
+                    <label class="difficulty-option">
+                        <input type="radio" name="difficulty" value="hard">
+                        <span class="difficulty-pill">
+                            <strong>Hard</strong>
+                            <span>Cepat</span>
+                        </span>
+                    </label>
+                    <label class="difficulty-option">
+                        <input type="radio" name="difficulty" value="nightmare">
+                        <span class="difficulty-pill">
+                            <strong>Nightmare</strong>
+                            <span>Ekstrem</span>
+                        </span>
+                    </label>
+                </div>
             </fieldset>
 
             <button class="play-button" id="play-button" type="button">
@@ -99,16 +151,53 @@
         <span class="camera-toggle-tooltip" role="tooltip" aria-hidden="true">Ganti mode kamera</span>
     </button>
     <p class="camera-hint" id="camera-hint" hidden>Tahan dan geser mouse ke kiri/kanan untuk memutar kamera 360° · Shift + ←/→</p>
+    <div class="countdown-overlay" id="countdown-overlay" aria-live="polite" hidden>
+        <div class="countdown-badge">
+            <span class="countdown-label">BERSIAP</span>
+            <strong class="countdown-number" id="countdown-number">3</strong>
+        </div>
+    </div>
     <div class="game-menu" id="game-over-menu" aria-labelledby="game-over-title" hidden>
-        <section class="menu-panel">
-            <p class="menu-eyebrow">PERMAINAN SELESAI</p>
+        <section class="menu-panel game-over-panel">
+            <p class="menu-eyebrow game-over-eyebrow" id="game-over-reason">TERTABRAK KENDARAAN</p>
             <h1 id="game-over-title">GAME OVER</h1>
-            <button class="play-button" id="restart-button" type="button" aria-label="Mulai ulang">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M3 12a9 9 0 1 0 2.64-6.36L3 8" />
-                    <path d="M3 3v5h5" />
-                </svg>
-            </button>
+
+            <div class="game-over-stats">
+                <div class="game-over-hero-stat">
+                    <span class="game-over-stat-label">Jarak Tempuh</span>
+                    <div class="game-over-hero-value-row">
+                        <strong class="game-over-hero-value" id="game-over-distance">0 m</strong>
+                        <span class="game-over-new-best" id="game-over-new-best" hidden>Rekor Baru</span>
+                    </div>
+                </div>
+                <div class="game-over-sub-stats">
+                    <div class="game-over-sub-stat">
+                        <span class="game-over-stat-label">Waktu Bertahan</span>
+                        <strong class="game-over-sub-value" id="game-over-time">0.0 dtk</strong>
+                    </div>
+                    <div class="game-over-sub-stat">
+                        <span class="game-over-stat-label">Rekor Terbaik</span>
+                        <strong class="game-over-sub-value" id="game-over-best">0 m</strong>
+                    </div>
+                </div>
+            </div>
+
+            <div class="menu-actions">
+                <button class="play-button" id="restart-button" type="button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 12a9 9 0 1 0 2.64-6.36L3 8" />
+                        <path d="M3 3v5h5" />
+                    </svg>
+                    <span>Main Lagi</span>
+                </button>
+                <button class="play-button play-button-secondary" id="game-over-start-button" type="button">
+                    <span>Menu Awal</span>
+                </button>
+            </div>
+            <p class="menu-hint">
+                <span class="key-hint">Enter</span>
+                <span>untuk main lagi</span>
+            </p>
         </section>
     </div>
     <div class="game-menu" id="pause-menu" aria-labelledby="pause-title" hidden>

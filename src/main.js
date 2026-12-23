@@ -224,7 +224,17 @@ const roadMaxX = (maxTileIndex + 0.5) * tileSize + 18;
 const playerMinX = -22 * tileSize;
 const playerMaxX = 30 * tileSize;
 const carLoopWidth = roadMaxX - roadMinX;
-const carSpeed = 200;
+
+// Kecepatan kendaraan per mode (unit dunia per detik — ubah angka di sini).
+const DIFFICULTY_SPEEDS = {
+    easy: 150,
+    normal: 250,
+    hard: 350,
+    nightmare: 450,
+};
+
+let selectedDifficulty = "normal";
+let carSpeed = DIFFICULTY_SPEEDS[selectedDifficulty];
 const moveDuration = 0.24;
 let previousFrameTime = 0;
 let lastFrameDelta = 0;
@@ -894,11 +904,19 @@ const gameOverMenu = document.querySelector("#game-over-menu");
 const pauseMenu = document.querySelector("#pause-menu");
 const playButton = document.querySelector("#play-button");
 const restartButton = document.querySelector("#restart-button");
+const gameOverStartButton = document.querySelector("#game-over-start-button");
+const gameOverReasonElement = document.querySelector("#game-over-reason");
+const gameOverDistanceElement = document.querySelector("#game-over-distance");
+const gameOverTimeElement = document.querySelector("#game-over-time");
+const gameOverBestElement = document.querySelector("#game-over-best");
+const gameOverNewBestElement = document.querySelector("#game-over-new-best");
 const pauseResumeButton = document.querySelector("#pause-resume-button");
 const pauseRestartButton = document.querySelector("#pause-restart-button");
 const pauseStartButton = document.querySelector("#pause-start-button");
 const cameraToggleButton = document.querySelector("#camera-toggle");
 const cameraHint = document.querySelector("#camera-hint");
+const countdownOverlay = document.querySelector("#countdown-overlay");
+const countdownNumberElement = document.querySelector("#countdown-number");
 
 // ===== HUD jarak, timer, dan best =====
 // - Jarak: 1 langkah maju = 1 meter (menggantikan skor lama yang bug —
@@ -916,13 +934,18 @@ const hudBestElement = document.querySelector("#hud-best");
 const hudMuteButton = document.querySelector("#hud-mute");
 
 const TIMER_START_SECONDS = 30.0;
-const TIMER_BONUS_PER_ROAD_CROSS = 0.5;
+const TIMER_BONUS_PER_ROAD_CROSS = 0.1;
 const DISTANCE_STEP_METERS = 1; // 1 langkah maju = 1 meter
+const COUNTDOWN_START_SECONDS = 3;
 
 let distanceMeters = 0;
 let bestDistanceMeters = 0;
+let playDurationSeconds = 0;
+let isNewBestRun = false;
 let timerSeconds = TIMER_START_SECONDS;
 let timerRunning = false;
+let countdownRemaining = 0;
+let lastShownCountdown = null;
 
 // Cache nilai tampilan terakhir — update DOM hanya saat berubah.
 let lastShownDistance = null;
@@ -988,6 +1011,44 @@ function stopHudTimer() {
     timerRunning = false;
 }
 
+function renderCountdown() {
+    const displayValue = Math.max(1, Math.ceil(countdownRemaining));
+    if (displayValue === lastShownCountdown) {
+        return;
+    }
+    lastShownCountdown = displayValue;
+    countdownNumberElement.textContent = String(displayValue);
+}
+
+function startCountdown() {
+    countdownRemaining = COUNTDOWN_START_SECONDS;
+    lastShownCountdown = null;
+    countdownOverlay.hidden = false;
+    renderCountdown();
+}
+
+function updateCountdown(delta) {
+    if (countdownRemaining <= 0) {
+        return;
+    }
+    countdownRemaining = Math.max(0, countdownRemaining - delta);
+    if (countdownRemaining > 0) {
+        renderCountdown();
+        return;
+    }
+
+    countdownOverlay.hidden = true;
+    gameStarted = true;
+    startHudTimer();
+    try {
+        audioManager.startGameplayAudio();
+        scene.add(audioManager.engineNode);
+        scene.add(audioManager.hornNode);
+    } catch (error) {
+        console.warn("Audio start gagal (game tetap jalan tanpa audio):", error);
+    }
+}
+
 // ===== Klakson kendaraan yang mendekati ayam =====
 // Saat kendaraan terdekat masuk radius trigger & cooldown habis, klakson
 // posisional diputar dari posisi kendaraan itu (terdengar dari arahnya).
@@ -1020,6 +1081,21 @@ function triggerNearbyHorn() {
     }
 }
 
+function showGameOverScreen(reasonText) {
+    gameOverReasonElement.textContent = reasonText;
+    gameOverDistanceElement.textContent = `${distanceMeters} m`;
+    gameOverTimeElement.textContent = `${playDurationSeconds.toFixed(1)} dtk`;
+    gameOverBestElement.textContent = `${bestDistanceMeters} m`;
+    gameOverNewBestElement.hidden = !isNewBestRun;
+
+    cameraToggleButton.hidden = true;
+    cameraHint.hidden = true;
+    hudElement.hidden = true;
+    stopHudTimer();
+    showOverlay(gameOverMenu);
+    restartButton.focus();
+}
+
 // Waktu habis = game over — alur visual sama dengan game over
 // tabrakan (tanpa ledakan/splat; ayam tetap berdiri).
 function endGameByTimeout() {
@@ -1028,17 +1104,13 @@ function endGameByTimeout() {
     }
     gameStarted = false;
     playerMove = null;
-    stopHudTimer();
     try {
         audioManager.stopGameplayAudio();
     } catch (error) {
         console.warn("stopGameplayAudio gagal:", error);
     }
     updateCameraPosition();
-    cameraToggleButton.hidden = true;
-    cameraHint.hidden = true;
-    hudElement.hidden = true;
-    gameOverMenu.hidden = false;
+    showGameOverScreen("WAKTU HABIS");
 }
 
 // Ayam baru saja tiba di tujuan gerakan. Dipanggil SEBELUM player.position
@@ -1053,6 +1125,7 @@ function onPlayerMoveFinished(startX, startY, targetX, targetY) {
         distanceMeters += DISTANCE_STEP_METERS * (endTileRow - startTileRow);
         if (distanceMeters > bestDistanceMeters) {
             bestDistanceMeters = distanceMeters;
+            isNewBestRun = true;
             renderHudBest();
         }
         renderHudDistance();
@@ -1120,6 +1193,12 @@ function resumeGame() {
 // Reset state game secara menyeluruh lalu langsung mulai permainan baru.
 // Dipakai tombol Restart (jeda & game over) dan tombol Play di menu awal.
 function startNewGame() {
+    const checkedDifficulty = document.querySelector('input[name="difficulty"]:checked');
+    if (checkedDifficulty && DIFFICULTY_SPEEDS[checkedDifficulty.value] !== undefined) {
+        selectedDifficulty = checkedDifficulty.value;
+    }
+    carSpeed = DIFFICULTY_SPEEDS[selectedDifficulty];
+
     // 1) Kendaraan kembali ke pool (state instans direset saat spawn).
     for (const vehicle of vehicles.splice(0)) {
         releaseVehicle(vehicle, vehicle.userData.isTruck);
@@ -1150,19 +1229,23 @@ function startNewGame() {
     updateWalkAnimation(0);
     playerMove = null;
 
-    // 6) HUD: jarak 0, timer kembali 30 detik, best dipertahankan.
+    // 6) HUD: jarak 0, durasi 0, timer siap di 30 detik (mulai berkurang setelah countdown).
     distanceMeters = 0;
+    playDurationSeconds = 0;
+    isNewBestRun = false;
     renderHudDistance();
     currentRow = 0;
-    startHudTimer();
+    stopHudTimer();
+    timerSeconds = TIMER_START_SECONDS;
+    renderHudTimer();
 
     // 7) Kamera kembali ke yaw awal.
     cameraYaw = 0;
     targetCameraYaw = 0;
 
-    // 8) State game & UI.
+    // 8) State game & UI (countdown 3 detik sebelum input & timer aktif).
     paused = false;
-    gameStarted = true;
+    gameStarted = false;
     hideOverlay(pauseMenu);
     hideOverlay(gameOverMenu);
     hideOverlay(gameMenu);
@@ -1176,15 +1259,11 @@ function startNewGame() {
     cameraToggleButton.title = toggleLabel;
     cameraHint.hidden = true;
 
-    // Audio: init (dipicu interaksi Play — lolos autoplay policy) + musik,
-    // dan node posisional masuk scene (posisi mesin/klakson 3D).
-    // try/catch: kegagalan audio tidak boleh menggagalkan start game.
+    // Audio: init saat interaksi Play agar lolos autoplay policy;
+    // musik & mesin mulai berbunyi begitu countdown selesai.
     try {
         audioManager.init(cameraAudioListener);
         audioManager.resume();
-        audioManager.startGameplayAudio();
-        scene.add(audioManager.engineNode);
-        scene.add(audioManager.hornNode);
     } catch (error) {
         console.warn("Audio init gagal (game tetap jalan tanpa audio):", error);
     }
@@ -1192,6 +1271,7 @@ function startNewGame() {
 
     updateCameraPosition();
     updateBlobShadowPosition();
+    startCountdown();
 }
 
 // Keyboard: Esc = Pause/Resume toggle saat bermain; Enter = konfirmasi
@@ -1218,8 +1298,8 @@ window.addEventListener("keydown", (event) => {
         resumeGame();
         return;
     }
-    if (gameStarted) {
-        return; // sedang bermain — Enter tidak melakukan apa-apa
+    if (gameStarted || countdownRemaining > 0) {
+        return; // sedang bermain atau countdown — Enter tidak melakukan apa-apa
     }
     if (!gameOverMenu.hidden) {
         event.preventDefault();
@@ -1392,11 +1472,10 @@ restartButton.addEventListener("click", () => {
     startNewGame();
 });
 
-pauseResumeButton.addEventListener("click", resumeGame);
-pauseRestartButton.addEventListener("click", startNewGame);
-pauseStartButton.addEventListener("click", () => {
-    // Menu Awal: hentikan timer, dunia dibekukan di belakang layar mulai.
+function returnToStartMenu() {
     paused = false;
+    countdownRemaining = 0;
+    countdownOverlay.hidden = true;
     stopHudTimer();
     try {
         audioManager.stopGameplayAudio();
@@ -1405,13 +1484,19 @@ pauseStartButton.addEventListener("click", () => {
     }
     gameStarted = false;
     hideOverlay(pauseMenu);
+    hideOverlay(gameOverMenu);
     showOverlay(gameMenu);
     hudElement.hidden = true;
     cameraToggleButton.hidden = true;
     cameraHint.hidden = true;
     renderer.domElement.style.cursor = "";
     playButton.focus();
-});
+}
+
+pauseResumeButton.addEventListener("click", resumeGame);
+pauseRestartButton.addEventListener("click", startNewGame);
+pauseStartButton.addEventListener("click", returnToStartMenu);
+gameOverStartButton.addEventListener("click", returnToStartMenu);
 
 //USER
 window.addEventListener("resize",function(){
@@ -1496,11 +1581,7 @@ function animate(frameTime){
             scene.remove(collisionAnimation.explosion.group);
             scene.remove(collisionAnimation.hitEffect.group);
             collisionAnimation = null;
-            cameraToggleButton.hidden = true;
-            cameraHint.hidden = true;
-            hudElement.hidden = true; // HUD disembunyikan di layar game over
-            stopHudTimer();
-            gameOverMenu.hidden = false;
+            showGameOverScreen("TERTABRAK KENDARAAN");
         }
     }
 
@@ -1531,7 +1612,7 @@ function animate(frameTime){
         }
     }
 
-    if (gameStarted || collisionAnimation || !gameOverMenu.hidden) {
+    if (gameStarted || collisionAnimation || !gameOverMenu.hidden || countdownRemaining > 0) {
         for (const vehicle of vehicles) {
             vehicle.position.x += carSpeed * delta
             if (vehicle.position.x > roadMaxX) {
@@ -1546,8 +1627,13 @@ function animate(frameTime){
         }
     }
 
+    if (countdownRemaining > 0) {
+        updateCountdown(delta);
+    }
+
     if (gameStarted) {
         // ===== Update game inti (TIDAK boleh terganggu audio) =====
+        playDurationSeconds += delta;
         checkVehicleCollision();
         // Timer berkurang tiap frame saat game berjalan (ayam diam pun).
         updateHudTimer(delta);

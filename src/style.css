@@ -370,8 +370,9 @@ body > canvas {
 }
 
 #game-over-menu {
-    background: rgba(28, 40, 31, 0.08);
-    backdrop-filter: none;
+    background:
+        radial-gradient(ellipse at 50% 35%, rgba(28, 40, 31, 0.25), rgba(18, 26, 20, 0.62));
+    backdrop-filter: blur(4px);
 }
 
 .menu-panel {
@@ -472,30 +473,112 @@ body > canvas {
     letter-spacing: 0.01em;
 }
 
-#game-over-menu .menu-panel {
-    border-color: transparent;
-    background: transparent;
-    box-shadow: none;
+.game-over-panel {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(155deg, #fffefb 0%, #f7faef 100%);
     text-align: center;
+    animation: menu-enter 340ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
 }
 
-#game-over-menu .menu-eyebrow {
-    color: #f0ffb8;
-    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
+.game-over-panel::before {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 6px;
+    background: linear-gradient(90deg, #b51d2a, #d96b43);
+    content: "";
 }
 
-#game-over-menu h1 {
-    color: #fff;
-    font-size: clamp(2.4rem, 9vw, 3.2rem);
+.game-over-eyebrow {
+    color: #9e2a2b;
+    letter-spacing: 0.14em;
+}
+
+.game-over-panel h1 {
+    color: #242a24;
+    font-size: clamp(2rem, 8vw, 2.65rem);
     font-weight: 900;
-    text-shadow: 0 3px 8px rgba(0, 0, 0, 0.95), 0 0 18px rgba(0, 0, 0, 0.55);
-    -webkit-text-stroke: 0.5px rgba(0, 0, 0, 0.55);
+    letter-spacing: -0.04em;
 }
 
-#game-over-menu .menu-description {
-    color: #fff;
+.game-over-stats {
+    margin-top: 24px;
+    padding: 20px 18px;
+    border: 1px solid #dfe7d4;
+    border-radius: 18px;
+    background: #f4f8ed;
+}
+
+.game-over-hero-stat {
+    display: grid;
+    gap: 6px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid #dfe7d4;
+}
+
+.game-over-stat-label {
+    color: #5b6b52;
+    font-size: 0.76rem;
     font-weight: 700;
-    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.game-over-hero-value-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.game-over-hero-value {
+    color: #242a24;
+    font-size: clamp(2.1rem, 7vw, 2.75rem);
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+}
+
+.game-over-new-best {
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #536d39;
+    color: #fffef9;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.game-over-new-best[hidden] {
+    display: none;
+}
+
+.game-over-sub-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding-top: 16px;
+}
+
+.game-over-sub-stat {
+    display: grid;
+    gap: 4px;
+}
+
+.game-over-sub-stat + .game-over-sub-stat {
+    border-left: 1px solid #dfe7d4;
+    padding-left: 12px;
+}
+
+.game-over-sub-value {
+    color: #242a24;
+    font-size: 1.25rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
 }
 
 .menu-eyebrow {
@@ -592,6 +675,81 @@ body > canvas {
     font-weight: 800;
 }
 
+.difficulty-picker {
+    min-width: 0;
+    margin: 20px 0 0;
+    padding: 0;
+    border: 0;
+}
+
+.difficulty-picker legend {
+    margin-bottom: 10px;
+    font-size: 0.95rem;
+    font-weight: 750;
+}
+
+.difficulty-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.difficulty-option {
+    position: relative;
+    display: block;
+    cursor: pointer;
+}
+
+.difficulty-option input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+}
+
+.difficulty-pill {
+    display: grid;
+    gap: 2px;
+    min-height: 54px;
+    padding: 10px 12px;
+    border: 1.5px solid #d5e0c7;
+    border-radius: 14px;
+    background: #f8fbf2;
+    transition: border-color 150ms ease, background-color 150ms ease, transform 150ms ease;
+}
+
+.difficulty-pill strong {
+    color: #242a24;
+    font-size: 0.92rem;
+    font-weight: 800;
+}
+
+.difficulty-pill span {
+    color: #687067;
+    font-size: 0.76rem;
+    font-weight: 600;
+}
+
+.difficulty-option:hover .difficulty-pill {
+    border-color: #8aa56b;
+    background: #f1f7e8;
+}
+
+.difficulty-option input:checked + .difficulty-pill {
+    border-color: #536d39;
+    background: #e8f0df;
+    box-shadow: 0 4px 12px rgba(83, 109, 57, 0.14);
+}
+
+.difficulty-option input:checked + .difficulty-pill strong {
+    color: #3f5529;
+}
+
+.difficulty-option input:focus-visible + .difficulty-pill {
+    outline: 3px solid #a6c87a;
+    outline-offset: 2px;
+}
+
 .play-button {
     display: flex;
     align-items: center;
@@ -667,19 +825,75 @@ body > canvas {
     to { opacity: 0; }
 }
 
-#restart-button {
+/* ===== Countdown sebelum mulai ===== */
+.countdown-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2;
     display: grid;
-    width: 64px;
-    min-height: 64px;
-    margin: 24px auto 0;
-    padding: 16px;
     place-items: center;
-    border-radius: 50%;
+    padding: 24px;
+    pointer-events: none;
 }
 
-#restart-button svg {
-    width: 30px;
-    height: 30px;
+.countdown-overlay[hidden] {
+    display: none;
+}
+
+.countdown-badge {
+    display: grid;
+    place-items: center;
+    gap: 4px;
+    min-width: 112px;
+    padding: 18px 28px;
+    border: 2px solid #536d39;
+    border-radius: 24px;
+    background: rgba(255, 254, 249, 0.94);
+    box-shadow: 0 18px 44px rgba(13, 24, 16, 0.24);
+    text-align: center;
+    animation: countdown-pop 260ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
+}
+
+.countdown-label {
+    color: #536d39;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+}
+
+.countdown-number {
+    color: #242a24;
+    font-size: clamp(2.8rem, 10vw, 3.6rem);
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+@keyframes countdown-pop {
+    from {
+        opacity: 0;
+        transform: scale(0.84);
+    }
+
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+.menu-actions .play-button {
+    margin-top: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #game-menu .menu-panel,
+    .game-over-panel,
+    .countdown-badge,
+    .overlay-fade-in,
+    .overlay-fade-out,
+    .hud-timer.hud-timer-critical {
+        animation: none;
+    }
 }
 
 @keyframes menu-enter {
